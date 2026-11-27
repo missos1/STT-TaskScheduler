@@ -1,0 +1,46 @@
+[
+  {
+    "name": "phan-cong-ro-rang",
+    "meeting_time_iso": "2026-11-20T09:00:00+07:00",
+    "reference_transcript": "Hôm nay chúng ta chốt tiến độ đồ án. Minh sẽ hoàn thành giao diện đăng nhập trước thứ Sáu tuần này. Đức phụ trách phần backend và API. Cả nhóm thống nhất dùng FastAPI cho backend.",
+    "gold_tasks": [
+      {
+        "task_description": "Hoàn thành giao diện đăng nhập",
+        "assignee": "Minh",
+        "due_date_iso": "2026-11-20",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Phụ trách phần backend và API",
+        "assignee": "Đức",
+        "due_date_iso": null,
+        "priority": "medium"
+      }
+    ]
+  },
+  {
+    "name": "thieu-deadline",
+    "meeting_time_iso": "2026-11-21T14:30:00+07:00",
+    "reference_transcript": "Hoàng ơi, bạn chuẩn bị bộ câu hỏi đánh giá người dùng nhé. Trung sẽ lo phần kết nối WebSocket. Chưa chốt được thời hạn cho hai việc này.",
+    "gold_tasks": [
+      {
+        "task_description": "Chuẩn bị bộ câu hỏi đánh giá người dùng",
+        "assignee": "Hoàng",
+        "due_date_iso": null,
+        "priority": "medium"
+      },
+      {
+        "task_description": "Làm phần kết nối WebSocket",
+        "assignee": "Trung",
+        "due_date_iso": null,
+        "priority": "medium"
+      }
+    ]
+  },
+  {
+    "name": "khong-co-task",
+    "meeting_time_iso": "2026-11-22T10:00:00+07:00",
+    "reference_transcript": "Hôm qua nhóm mình họp với giảng viên. Thầy góp ý là nên thu hẹp phạm vi lại. Buổi họp diễn ra khá nhanh và không ai nhận thêm việc gì.",
+    "gold_tasks": []
+  }
+]

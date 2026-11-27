@@ -159,6 +159,7 @@ def process_session(session_id: str) -> None:
     participants = db.get_participants(session_id)
     asr = get_asr()
     notes: list[str] = []
+    stt_started = time.monotonic()
 
     if asr is None:
         notes.append("STT chưa sẵn sàng (không khởi tạo được Gipformer — xem log server).")
@@ -194,9 +195,11 @@ def process_session(session_id: str) -> None:
                 log.exception("Loi STT cho %s: %s", participant.user_id, exc)
                 notes.append(f"Lỗi phiên âm {participant.user_name or participant.user_id}: {exc}")
 
+    stt_ms = (time.monotonic() - stt_started) * 1000
     entries = db.get_transcript(session_id)
 
     llm = get_llm()
+    llm_started = time.monotonic()
     summary = ""
     decisions: list[str] = []
     tasks: list[dict] = []
@@ -213,8 +216,12 @@ def process_session(session_id: str) -> None:
             log.exception("Loi LLM cho phien %s: %s", session_id, exc)
             notes.append(f"Lỗi tổng hợp: {exc}")
 
+    llm_ms = (time.monotonic() - llm_started) * 1000
+
     if notes:
         summary = (summary + "\n\n" if summary else "") + "\n".join(f"⚠️ {n}" for n in notes)
 
     # save_summary_and_tasks cung dat trang thai sang READY.
     db.save_summary_and_tasks(session_id, summary or "Không có nội dung.", decisions, tasks)
+    # Mốc hoàn tất + thời lượng từng chặng, phục vụ chỉ số độ trễ.
+    db.mark_session_ready(session_id, stt_ms=stt_ms, llm_ms=llm_ms)
