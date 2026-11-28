@@ -15,17 +15,21 @@ import json
 import logging
 import re
 import secrets
+import struct
 import time
 import wave
+from datetime import datetime
 from typing import Dict, Optional
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import db, pipeline
+from . import db, pipeline, streaming
 from .config import (
     AUDIO_DIR,
+    ROLE_HOST,
+    SRC_VOICE,
     STATUS_ACTIVE,
     STATUS_CLOSED,
     STATUS_PROCESSING,
@@ -48,13 +52,14 @@ app.add_middleware(
 
 SAMPLE_RATE = 16000
 FRAME_HEADER = 8  # float64 timestamp ms, little-endian
-CODE_RE = re.compile(r"^[a-z]{3}-[a-z]{4}-[a-z]{3}$")
 TASK_ID_RE = re.compile(r"^task_(\d+)$")
 
 # Ket noi dang song theo phien: session_id -> user_id -> _Peer
 _peers: Dict[str, Dict[str, "_Peer"]] = {}
 # Task nen phai duoc giu tham chieu, neu khong event loop se thu hoi.
 _background: set = set()
+# Hang doi cac phat ngon da cat, cho worker phien am.
+_utterances: "asyncio.Queue" = asyncio.Queue()
 
 # Trang thai trong DB -> trang thai ma hop dong tra ve cho GET /check
 _CHECK_STATUS = {
@@ -68,12 +73,17 @@ _CHECK_STATUS = {
 class _Peer:
     """Mot nguoi dang gui audio: WebSocket + file WAV dang ghi."""
 
-    def __init__(self, session_id: str, user_id: str):
-        self.session_id = session_id
+    def __init__(self, session, user_id: str, user_name: str = ""):
+        self.session_id = session.session_id
         self.user_id = user_id
+        self.user_name = user_name or user_id
         self.ws: Optional[WebSocket] = None
+        self._session_epoch = _iso_to_epoch(session.created_at)
+        self._first_frame_at: Optional[float] = None
+        # Cắt phát ngôn ngay khi audio đang chảy để phiên âm trực tiếp.
+        self._segmenter = streaming.UtteranceSegmenter(self._on_utterance)
 
-        folder = AUDIO_DIR / session_id
+        folder = AUDIO_DIR / self.session_id
         folder.mkdir(parents=True, exist_ok=True)
         self.path = folder / f"{user_id}.wav"
         self._wav = wave.open(str(self.path), "wb")
@@ -81,10 +91,32 @@ class _Peer:
         self._wav.setsampwidth(2)
         self._wav.setframerate(SAMPLE_RATE)
 
-    def write(self, pcm: bytes) -> None:
+    def write(self, pcm: bytes, timestamp_ms: float) -> None:
+        # Frame dau tien danh dau luc nguoi nay bat dau duoc ghi. Phai luu lai:
+        # nguoi vao muon co file WAV bat dau tre hon, khong cong offset nay thi
+        # moi cau cua ho se bi danh dau som hon thuc te.
+        if self._first_frame_at is None:
+            self._first_frame_at = time.time()
+            db.set_participant_start_offset(
+                self.session_id,
+                self.user_id,
+                max(0.0, (self._first_frame_at - self._session_epoch) * 1000),
+            )
         self._wav.writeframes(pcm)
+        # Mốc thời gian lấy từ chính gói tin, không dùng chung mốc frame đầu.
+        self._segmenter.feed(pcm, timestamp_ms)
+
+    def _on_utterance(self, pcm: bytes, start_ms: float, duration_ms: float) -> None:
+        _utterances.put_nowait(
+            (self.session_id, self.user_id, self.user_name, pcm, start_ms)
+        )
 
     def close(self) -> None:
+        # Ép cắt phần còn lại để câu cuối không bị mất.
+        try:
+            self._segmenter.flush()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             self._wav.close()
         except Exception:  # noqa: BLE001
@@ -97,14 +129,57 @@ def _spawn(coro) -> None:
     task.add_done_callback(_background.discard)
 
 
+async def _broadcast(session_id: str, payload: dict) -> None:
+    """Gửi một message JSON tới mọi người đang trong phòng."""
+    for peer in list(_peers.get(session_id, {}).values()):
+        try:
+            if peer.ws is not None:
+                await peer.ws.send_json(payload)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+async def _transcribe_worker() -> None:
+    """Phiên âm từng phát ngôn vừa cắt và đẩy phụ đề xuống client.
+
+    Gipformer là thư viện đồng bộ nên phải chạy trong thread, nếu không sẽ
+    chặn event loop và cả server đứng trong lúc phiên âm.
+    """
+    while True:
+        session_id, user_id, user_name, pcm, start_ms = await _utterances.get()
+        try:
+            text = await asyncio.to_thread(pipeline.transcribe_pcm, pcm)
+            if not text:
+                continue
+
+            entry = db.add_transcript_entry(
+                session_id=session_id,
+                user_id=user_id,
+                user_name=user_name,
+                timestamp_ms=start_ms,
+                text=text,
+                source=SRC_VOICE,
+            )
+            await _broadcast(
+                session_id, {"type": "transcript", **_serialize_entry(entry)}
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Lỗi phiên âm trực tiếp (%s): %s", user_id, exc)
+        finally:
+            _utterances.task_done()
+
+
 # ------------------------------------------------------------------- models
 class CreateRoomRequest(BaseModel):
-    meet_code: str
     host_name: str
 
 
+class JoinRoomRequest(BaseModel):
+    user_name: str
+    user_id: Optional[str] = None
+
+
 class CloseRoomRequest(BaseModel):
-    meet_code: str
     host_token: str
 
 
@@ -122,16 +197,11 @@ class ConfirmTasksRequest(BaseModel):
 
 
 # ------------------------------------------------------------------ helpers
-def _require_meet_code(meet_code: str) -> str:
-    code = (meet_code or "").strip().lower()
-    if not CODE_RE.match(code):
-        raise HTTPException(400, "Mã phòng phải có dạng abc-defg-hij")
-    return code
-
-
-def _resolve_session(meet_code: str):
-    """Uu tien phien dang hoat dong, khong co thi lay phien moi nhat."""
-    return db.get_active_session_by_code(meet_code) or db.get_latest_session_by_code(meet_code)
+def _iso_to_epoch(iso: str) -> float:
+    try:
+        return datetime.fromisoformat(iso).timestamp()
+    except (TypeError, ValueError):
+        return time.time()
 
 
 def _task_id_to_int(task_id: str) -> int:
@@ -163,6 +233,14 @@ def _serialize_entry(entry) -> dict:
     }
 
 
+def _serialize_participant(participant) -> dict:
+    return {
+        "user_id": participant.user_id,
+        "user_name": participant.user_name,
+        "role": participant.role,
+    }
+
+
 # --------------------------------------------------------------------- API
 @app.get("/health")
 def health_check():
@@ -175,45 +253,76 @@ def health_check():
 
 @app.post("/api/rooms/create", status_code=201)
 def create_room(payload: CreateRoomRequest):
-    code = _require_meet_code(payload.meet_code)
-
-    if db.get_active_session_by_code(code):
-        raise HTTPException(409, "Room is already active")
+    host_name = (payload.host_name or "").strip()
+    if not host_name:
+        raise HTTPException(400, "host_name is required")
 
     session = db.create_session(
-        meet_code=code,
-        host_name=payload.host_name,
+        host_name=host_name,
         host_token=secrets.token_urlsafe(16),
     )
-    log.info("Tạo phòng %s (session %s)", code, session.session_id)
+    host_user_id = secrets.token_hex(4)
+    db.upsert_participant(session.session_id, host_user_id, host_name, role=ROLE_HOST)
+    log.info("Tạo phòng session %s (host %s)", session.session_id, host_name)
 
     return {
-        "meet_code": code,
         "session_id": session.session_id,
         "status": STATUS_ACTIVE,
         "host_token": session.host_token,
+        "host_user_id": host_user_id,
     }
 
 
-@app.get("/api/rooms/check/{meet_code}")
-def check_room(meet_code: str):
+@app.get("/api/rooms/{session_id}")
+def check_room(session_id: str):
     """Luôn 200 để side panel polling mà không thấy lỗi đỏ trong Console."""
-    code = (meet_code or "").strip().lower()
-    session = _resolve_session(code)
+    sid = (session_id or "").strip()
+    session = db.get_session(sid)
     if session is None:
-        return {"meet_code": code, "active": False, "status": "not_created"}
+        return {"session_id": sid, "active": False, "status": "not_created"}
 
     return {
-        "meet_code": code,
+        "session_id": session.session_id,
         "active": session.status == STATUS_ACTIVE,
         "status": _CHECK_STATUS.get(session.status, session.status),
+        "host_name": session.host_name,
+        "participants": [
+            _serialize_participant(p) for p in db.get_participants(session.session_id)
+        ],
     }
 
 
-@app.post("/api/rooms/close", status_code=200)
-async def close_room(payload: CloseRoomRequest):
-    code = _require_meet_code(payload.meet_code)
-    session = _resolve_session(code)
+@app.post("/api/rooms/{session_id}/join")
+def join_room(session_id: str, payload: JoinRoomRequest):
+    sid = (session_id or "").strip()
+    session = db.get_session(sid)
+    if session is None:
+        raise HTTPException(404, "Room not found")
+    if session.status != STATUS_ACTIVE:
+        raise HTTPException(409, "Room is not active")
+
+    user_name = (payload.user_name or "").strip()
+    if not user_name:
+        raise HTTPException(400, "user_name is required")
+
+    user_id = (payload.user_id or "").strip() or secrets.token_hex(4)
+    db.upsert_participant(session.session_id, user_id, user_name)
+
+    return {
+        "session_id": session.session_id,
+        "user_id": user_id,
+        "user_name": user_name,
+        "status": session.status,
+        "participants": [
+            _serialize_participant(p) for p in db.get_participants(session.session_id)
+        ],
+    }
+
+
+@app.post("/api/rooms/{session_id}/close", status_code=200)
+async def close_room(session_id: str, payload: CloseRoomRequest):
+    sid = (session_id or "").strip()
+    session = db.get_session(sid)
     if session is None:
         raise HTTPException(404, "Room not found")
 
@@ -226,14 +335,24 @@ async def close_room(payload: CloseRoomRequest):
         raise HTTPException(409, "Room is already closed")
 
     db.update_session_status(session.session_id, STATUS_PROCESSING)
+
+    # Đóng kết nối sẽ ép cắt phần audio còn lại; chờ worker phiên âm xong
+    # những câu cuối rồi mới chạy pipeline, nếu không biên bản có thể thiếu
+    # câu nói cuối cùng của mỗi người.
     await _close_peers(session.session_id)
-    log.info("Đóng phòng %s, bắt đầu tổng hợp", code)
+    if not _utterances.empty():
+        try:
+            await asyncio.wait_for(_utterances.join(), timeout=20)
+        except asyncio.TimeoutError:
+            log.warning("Hết thời gian chờ phiên âm trực tiếp cho %s", session.session_id)
+
+    log.info("Đóng phòng %s, bắt đầu tổng hợp", session.session_id)
 
     # Pipeline chay o thread rieng: model STT/LLM la thu vien dong bo, chay
     # trong event loop se chan toan bo server.
     _spawn(asyncio.to_thread(_run_pipeline, session.session_id))
 
-    return {"meet_code": code, "status": STATUS_PROCESSING}
+    return {"session_id": session.session_id, "status": STATUS_PROCESSING}
 
 
 def _run_pipeline(session_id: str) -> None:
@@ -246,32 +365,32 @@ def _run_pipeline(session_id: str) -> None:
         )
 
 
-@app.get("/api/rooms/{meet_code}/transcript")
-def get_transcript(meet_code: str):
-    code = (meet_code or "").strip().lower()
-    session = _resolve_session(code)
+@app.get("/api/rooms/{session_id}/transcript")
+def get_transcript(session_id: str):
+    sid = (session_id or "").strip()
+    session = db.get_session(sid)
     if session is None:
         raise HTTPException(404, "Room not found")
 
     entries = db.get_transcript(session.session_id)
     return {
-        "meet_code": code,
+        "session_id": session.session_id,
         "status": _CHECK_STATUS.get(session.status, session.status),
         "transcript": [_serialize_entry(entry) for entry in entries],
     }
 
 
-@app.get("/api/rooms/{meet_code}/summary")
-def get_summary(meet_code: str):
-    code = (meet_code or "").strip().lower()
-    session = _resolve_session(code)
+@app.get("/api/rooms/{session_id}/summary")
+def get_summary(session_id: str):
+    sid = (session_id or "").strip()
+    session = db.get_session(sid)
     if session is None:
         raise HTTPException(404, "Room not found")
 
     if session.status != STATUS_READY:
         # Side panel dua vao status nay de biet con phai hoi tiep hay khong.
         return {
-            "meet_code": code,
+            "session_id": session.session_id,
             "status": STATUS_PROCESSING,
             "summary": None,
             "decisions": [],
@@ -279,7 +398,7 @@ def get_summary(meet_code: str):
         }
 
     return {
-        "meet_code": code,
+        "session_id": session.session_id,
         "status": STATUS_READY,
         "meeting_time_iso": session.created_at,
         "summary": session.summary or "",
@@ -296,10 +415,10 @@ def _load_decisions(raw: str) -> list[str]:
         return []
 
 
-@app.post("/api/rooms/{meet_code}/tasks/confirm")
-def confirm_tasks(meet_code: str, payload: ConfirmTasksRequest):
-    code = (meet_code or "").strip().lower()
-    session = _resolve_session(code)
+@app.post("/api/rooms/{session_id}/tasks/confirm")
+def confirm_tasks(session_id: str, payload: ConfirmTasksRequest):
+    sid = (session_id or "").strip()
+    session = db.get_session(sid)
     if session is None:
         raise HTTPException(404, "Room not found")
 
@@ -308,12 +427,15 @@ def confirm_tasks(meet_code: str, payload: ConfirmTasksRequest):
 
     for incoming in payload.tasks:
         task_id = _task_id_to_int(incoming.id)
+        fields = incoming.model_dump(exclude_unset=True, exclude={"id"})
+        
+        for required in ("task_description", "priority"):
+            if fields.get(required) is None:
+                fields.pop(required, None)
+        
         updated = db.update_task(
             task_id,
-            task_description=incoming.task_description,
-            assignee=incoming.assignee,
-            due_date_iso=incoming.due_date_iso,
-            priority=incoming.priority,
+            **fields,
             status=TASK_STATUS_CONFIRMED,
         )
         if updated is None:
@@ -332,34 +454,34 @@ def confirm_tasks(meet_code: str, payload: ConfirmTasksRequest):
                 {"task_id": incoming.id, "target": target, "status": "not_configured"}
             )
 
-    return {"meet_code": code, "synced_count": confirmed, "results": results}
+    return {"session_id": session.session_id, "synced_count": confirmed, "results": results}
 
 
 # ----------------------------------------------------------------- WebSocket
-@app.websocket("/ws/meet/{meet_code}")
+@app.websocket("/ws/meet/{session_id}")
 async def ws_meet(
     websocket: WebSocket,
-    meet_code: str,
+    session_id: str,
     user_id: str = Query("", alias="user_id"),
     user_name: str = Query("", alias="user_name"),
 ):
-    code = (meet_code or "").strip().lower()
+    sid = (session_id or "").strip()
     user_id = user_id or secrets.token_hex(4)
     user_name = user_name or user_id
 
     await websocket.accept()
 
-    session = db.get_active_session_by_code(code)
-    if session is None:
+    session = db.get_session(sid)
+    if session is None or session.status != STATUS_ACTIVE:
         await websocket.send_json({"type": "error", "message": "Room is not active"})
         await websocket.close(code=4001)
         return
 
     db.upsert_participant(session.session_id, user_id, user_name)
-    peer = _Peer(session.session_id, user_id)
+    peer = _Peer(session, user_id, user_name)
     peer.ws = websocket
     _peers.setdefault(session.session_id, {})[user_id] = peer
-    log.info("Nhận audio: %s (%s) vào %s", user_name, user_id, code)
+    log.info("Nhận audio: %s (%s) vào %s", user_name, user_id, session.session_id)
 
     try:
         while True:
@@ -406,17 +528,17 @@ def _handle_audio(peer: _Peer, data: bytes) -> None:
     """Khung tin theo hop dong 4.3: 8 byte float64 + Int16 PCM."""
     if len(data) <= FRAME_HEADER:
         return
-    # timestamp hien chua dung de can chinh; WAV ghi lien tuc theo thu tu nhan.
+    (timestamp_ms,) = struct.unpack("<d", data[:FRAME_HEADER])
     pcm = data[FRAME_HEADER:]
     if pcm:
-        peer.write(pcm)
+        peer.write(pcm, timestamp_ms)
 
 
 async def _close_peers(session_id: str) -> None:
     for peer in list(_peers.get(session_id, {}).values()):
         try:
             if peer.ws is not None:
-                await peer.ws.send_json({"type": "room_closed", "meet_code": session_id})
+                await peer.ws.send_json({"type": "room_closed", "session_id": session_id})
                 await peer.ws.close(code=4000)
         except Exception:  # noqa: BLE001
             pass
@@ -425,7 +547,8 @@ async def _close_peers(session_id: str) -> None:
 
 
 @app.on_event("startup")
-def on_startup() -> None:
+async def on_startup() -> None:
     db.init_db()
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    _spawn(_transcribe_worker())
     log.info("DB sẵn sàng, audio lưu tại %s", AUDIO_DIR)

@@ -10,6 +10,9 @@ const MOCK_LINES = [
   { id: 5, speaker: 'Trung', text: 'Em đề xuất chia bản tóm tắt làm ba phần.', time: '04:40' },
 ]
 
+// Đặt true để dùng lời thoại giả (khi chưa có server)
+const USE_MOCK_LINES = false
+
 const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
 export default function RecordingScreen({
@@ -27,6 +30,7 @@ export default function RecordingScreen({
   const [bytes, setBytes] = useState(0)
   const [wsState, setWsState] = useState('đang kết nối')
   const endRef = useRef(null)
+  const startRef = useRef(Date.now())
 
   const { recording, error, start, stop } = useRecorder({
     deviceId,
@@ -45,6 +49,26 @@ export default function RecordingScreen({
       onOpen: () => setWsState('đã kết nối'),
       onClose: () => setWsState('mất kết nối'),
       onError: (m) => setWsState(m),
+      onMessage: (data) => {
+        if (typeof data !== 'string') return
+        try {
+          const m = JSON.parse(data)
+          console.log('[WS msg]', m)
+          if (m.type === 'transcript') {
+            setLines((prev) => [
+              ...prev.filter((l) => l.id !== m.id),
+              {
+                id: m.id,
+                speaker: m.user_name,
+                text: m.text,
+                time: fmt(Math.max(0, Math.floor((Date.now() - startRef.current) / 1000))),
+              },
+            ])
+          }
+        } catch {
+          /* bỏ qua tin không phải JSON */
+        }
+      },
     })
     start()
     return () => {
@@ -59,6 +83,7 @@ export default function RecordingScreen({
   }, [])
 
   useEffect(() => {
+    if (!USE_MOCK_LINES) return
     let i = 0
     const t = setInterval(() => {
       if (i >= MOCK_LINES.length) return clearInterval(t)

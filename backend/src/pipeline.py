@@ -88,6 +88,21 @@ def read_wav(path) -> tuple[np.ndarray, int]:
     return data, rate
 
 
+def transcribe_pcm(pcm: bytes) -> str:
+    """Phiên âm một đoạn PCM Int16 đã cắt sẵn — dùng cho chế độ trực tiếp."""
+    asr = get_asr()
+    if asr is None:
+        return ""
+    samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+    if samples.size == 0:
+        return ""
+    try:
+        return (asr.transcribe(samples, sample_rate=SAMPLE_RATE) or "").strip()
+    except Exception:  # noqa: BLE001
+        log.exception("Lỗi phiên âm đoạn trực tiếp")
+        return ""
+
+
 def split_speech(samples: np.ndarray) -> list[tuple[float, float, np.ndarray]]:
     """Cat audio thanh tung doan co tieng noi, tra ve (bat dau, ket thuc, mau).
 
@@ -163,7 +178,15 @@ def process_session(session_id: str) -> None:
     if asr is None:
         notes.append("STT chưa sẵn sàng (không khởi tạo được Gipformer — xem log server).")
     else:
+        # Ai đã có câu từ chế độ trực tiếp thì không phiên âm lại cả file:
+        # cùng một model, cùng nội dung, làm lại chỉ tốn thời gian GPU và có
+        # nguy cơ sinh ra bản trùng.
+        live_users = {entry.user_id for entry in db.get_transcript(session_id)}
+
         for participant in participants:
+            if participant.user_id in live_users:
+                continue
+
             wav_path = AUDIO_DIR / session_id / f"{participant.user_id}.wav"
             if not wav_path.exists():
                 continue
@@ -174,6 +197,10 @@ def process_session(session_id: str) -> None:
                     notes.append(f"Bỏ qua {participant.user_id}: tần số {rate} Hz.")
                     continue
 
+                # File WAV cua nguoi vao muon bat dau tre hon luc tao phong,
+                # nen phai cong offset luc nhan frame dau tien.
+                offset_ms = getattr(participant, "start_offset_ms", 0.0) or 0.0
+
                 for start, _end, chunk in split_speech(samples):
                     text = asr.transcribe(chunk, sample_rate=SAMPLE_RATE)
                     if not text:
@@ -182,7 +209,7 @@ def process_session(session_id: str) -> None:
                         session_id=session_id,
                         user_id=participant.user_id,
                         user_name=participant.user_name or participant.user_id,
-                        timestamp_ms=started_ms + start * 1000,
+                        timestamp_ms=started_ms + offset_ms + start * 1000,
                         text=text,
                         source=SRC_VOICE,
                     )
