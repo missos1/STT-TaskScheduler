@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import secrets
+import struct
 import time
 import wave
 from datetime import datetime
@@ -24,10 +25,11 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import db, pipeline
+from . import db, pipeline, streaming
 from .config import (
     AUDIO_DIR,
     ROLE_HOST,
+    SRC_VOICE,
     STATUS_ACTIVE,
     STATUS_CLOSED,
     STATUS_PROCESSING,
@@ -56,6 +58,8 @@ TASK_ID_RE = re.compile(r"^task_(\d+)$")
 _peers: Dict[str, Dict[str, "_Peer"]] = {}
 # Task nen phai duoc giu tham chieu, neu khong event loop se thu hoi.
 _background: set = set()
+# Hang doi cac phat ngon da cat, cho worker phien am.
+_utterances: "asyncio.Queue" = asyncio.Queue()
 
 # Trang thai trong DB -> trang thai ma hop dong tra ve cho GET /check
 _CHECK_STATUS = {
@@ -69,12 +73,15 @@ _CHECK_STATUS = {
 class _Peer:
     """Mot nguoi dang gui audio: WebSocket + file WAV dang ghi."""
 
-    def __init__(self, session, user_id: str):
+    def __init__(self, session, user_id: str, user_name: str = ""):
         self.session_id = session.session_id
         self.user_id = user_id
+        self.user_name = user_name or user_id
         self.ws: Optional[WebSocket] = None
         self._session_epoch = _iso_to_epoch(session.created_at)
         self._first_frame_at: Optional[float] = None
+        # Cắt phát ngôn ngay khi audio đang chảy để phiên âm trực tiếp.
+        self._segmenter = streaming.UtteranceSegmenter(self._on_utterance)
 
         folder = AUDIO_DIR / self.session_id
         folder.mkdir(parents=True, exist_ok=True)
@@ -84,7 +91,7 @@ class _Peer:
         self._wav.setsampwidth(2)
         self._wav.setframerate(SAMPLE_RATE)
 
-    def write(self, pcm: bytes) -> None:
+    def write(self, pcm: bytes, timestamp_ms: float) -> None:
         # Frame dau tien danh dau luc nguoi nay bat dau duoc ghi. Phai luu lai:
         # nguoi vao muon co file WAV bat dau tre hon, khong cong offset nay thi
         # moi cau cua ho se bi danh dau som hon thuc te.
@@ -96,8 +103,20 @@ class _Peer:
                 max(0.0, (self._first_frame_at - self._session_epoch) * 1000),
             )
         self._wav.writeframes(pcm)
+        # Mốc thời gian lấy từ chính gói tin, không dùng chung mốc frame đầu.
+        self._segmenter.feed(pcm, timestamp_ms)
+
+    def _on_utterance(self, pcm: bytes, start_ms: float, duration_ms: float) -> None:
+        _utterances.put_nowait(
+            (self.session_id, self.user_id, self.user_name, pcm, start_ms)
+        )
 
     def close(self) -> None:
+        # Ép cắt phần còn lại để câu cuối không bị mất.
+        try:
+            self._segmenter.flush()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             self._wav.close()
         except Exception:  # noqa: BLE001
@@ -108,6 +127,46 @@ def _spawn(coro) -> None:
     task = asyncio.create_task(coro)
     _background.add(task)
     task.add_done_callback(_background.discard)
+
+
+async def _broadcast(session_id: str, payload: dict) -> None:
+    """Gửi một message JSON tới mọi người đang trong phòng."""
+    for peer in list(_peers.get(session_id, {}).values()):
+        try:
+            if peer.ws is not None:
+                await peer.ws.send_json(payload)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+async def _transcribe_worker() -> None:
+    """Phiên âm từng phát ngôn vừa cắt và đẩy phụ đề xuống client.
+
+    Gipformer là thư viện đồng bộ nên phải chạy trong thread, nếu không sẽ
+    chặn event loop và cả server đứng trong lúc phiên âm.
+    """
+    while True:
+        session_id, user_id, user_name, pcm, start_ms = await _utterances.get()
+        try:
+            text = await asyncio.to_thread(pipeline.transcribe_pcm, pcm)
+            if not text:
+                continue
+
+            entry = db.add_transcript_entry(
+                session_id=session_id,
+                user_id=user_id,
+                user_name=user_name,
+                timestamp_ms=start_ms,
+                text=text,
+                source=SRC_VOICE,
+            )
+            await _broadcast(
+                session_id, {"type": "transcript", **_serialize_entry(entry)}
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Lỗi phiên âm trực tiếp (%s): %s", user_id, exc)
+        finally:
+            _utterances.task_done()
 
 
 # ------------------------------------------------------------------- models
@@ -276,7 +335,17 @@ async def close_room(session_id: str, payload: CloseRoomRequest):
         raise HTTPException(409, "Room is already closed")
 
     db.update_session_status(session.session_id, STATUS_PROCESSING)
+
+    # Đóng kết nối sẽ ép cắt phần audio còn lại; chờ worker phiên âm xong
+    # những câu cuối rồi mới chạy pipeline, nếu không biên bản có thể thiếu
+    # câu nói cuối cùng của mỗi người.
     await _close_peers(session.session_id)
+    if not _utterances.empty():
+        try:
+            await asyncio.wait_for(_utterances.join(), timeout=20)
+        except asyncio.TimeoutError:
+            log.warning("Hết thời gian chờ phiên âm trực tiếp cho %s", session.session_id)
+
     log.info("Đóng phòng %s, bắt đầu tổng hợp", session.session_id)
 
     # Pipeline chay o thread rieng: model STT/LLM la thu vien dong bo, chay
@@ -409,7 +478,7 @@ async def ws_meet(
         return
 
     db.upsert_participant(session.session_id, user_id, user_name)
-    peer = _Peer(session, user_id)
+    peer = _Peer(session, user_id, user_name)
     peer.ws = websocket
     _peers.setdefault(session.session_id, {})[user_id] = peer
     log.info("Nhận audio: %s (%s) vào %s", user_name, user_id, session.session_id)
@@ -459,10 +528,10 @@ def _handle_audio(peer: _Peer, data: bytes) -> None:
     """Khung tin theo hop dong 4.3: 8 byte float64 + Int16 PCM."""
     if len(data) <= FRAME_HEADER:
         return
-    # timestamp hien chua dung de can chinh; WAV ghi lien tuc theo thu tu nhan.
+    (timestamp_ms,) = struct.unpack("<d", data[:FRAME_HEADER])
     pcm = data[FRAME_HEADER:]
     if pcm:
-        peer.write(pcm)
+        peer.write(pcm, timestamp_ms)
 
 
 async def _close_peers(session_id: str) -> None:
@@ -478,7 +547,8 @@ async def _close_peers(session_id: str) -> None:
 
 
 @app.on_event("startup")
-def on_startup() -> None:
+async def on_startup() -> None:
     db.init_db()
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    _spawn(_transcribe_worker())
     log.info("DB sẵn sàng, audio lưu tại %s", AUDIO_DIR)
