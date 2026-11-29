@@ -19,7 +19,7 @@ export default function RecordingScreen({
   title = 'Họp đồ án – Sprint 2',
   isHost = false,
   deviceId = '',
-  code = '6bdef925-fd54-4cad-b597-138ba56803f4',
+  code = '2ad80937-112f-48a5-9b07-0938f74c9f68',
   userId = 'u-hoang',
   userName = 'Hoàng',
   onStop,
