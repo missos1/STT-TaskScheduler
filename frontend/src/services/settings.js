@@ -21,3 +21,24 @@ export async function setServerAddress(value) {
   else localStorage.setItem(KEY, v)
   return v
 }
+
+export async function getUserId() {
+  const KEY = 'userId'
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      const r = await chrome.storage.local.get(KEY)
+      if (r[KEY]) return r[KEY]
+      const id = crypto.randomUUID().slice(0, 8)
+      await chrome.storage.local.set({ [KEY]: id })
+      return id
+    }
+  } catch {
+    /* dùng localStorage bên dưới */
+  }
+  let id = localStorage.getItem(KEY)
+  if (!id) {
+    id = crypto.randomUUID().slice(0, 8)
+    localStorage.setItem(KEY, id)
+  }
+  return id
+}

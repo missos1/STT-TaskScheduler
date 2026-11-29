@@ -1,4 +1,4 @@
-import { getServerAddress } from './settings'
+import { getServerAddress, getUserId } from './settings'
 
 async function base() {
   const addr = await getServerAddress()
@@ -20,17 +20,23 @@ async function request(method, path, body) {
   return data
 }
 
-export const createRoom = ({ hostName }) =>
-  request('POST', '/api/rooms/create', { host_name: hostName })
+export const createRoom = async ({ hostName }) =>
+  request('POST', '/api/rooms/create', {
+    host_name: hostName,
+    host_user_id: await getUserId(),
+  })
 
 export const checkRoom = (sessionId) =>
   request('GET', `/api/rooms/${encodeURIComponent(sessionId)}`)
 
-export const joinRoom = (sessionId, { userName, userId }) =>
+export const joinRoom = async (sessionId, { userName }) =>
   request('POST', `/api/rooms/${encodeURIComponent(sessionId)}/join`, {
     user_name: userName,
-    ...(userId ? { user_id: userId } : {}),
+    user_id: await getUserId(),
   })
 
-export const closeRoom = (sessionId, hostToken) =>
-  request('POST', `/api/rooms/${encodeURIComponent(sessionId)}/close`, { host_token: hostToken })
+export const closeRoom = async (sessionId, hostToken) =>
+  request('POST', `/api/rooms/${encodeURIComponent(sessionId)}/close`, {
+    host_token: hostToken,
+    host_user_id: await getUserId(),
+  })

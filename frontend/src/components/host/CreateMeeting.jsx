@@ -1,27 +1,45 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createRoom } from '../../services/rooms'
 
 const GROUPS = ['Đồ án HCI · 4 người', 'Nhóm khác']
 
-export default function CreateMeeting({
-  hostName = 'An',
-  code = 'K7Q-24M',
-  onBack,
-  onOpenRoom,
-}) {
+export default function CreateMeeting({ hostName = 'Hoàng', onBack, onOpenRoom }) {
   const [title, setTitle] = useState('Họp đồ án – Sprint 2')
   const [group, setGroup] = useState(GROUPS[0])
   const [needApproval, setNeedApproval] = useState(true)
-  const [copied, setCopied] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [room, setRoom] = useState(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const started = useRef(false)
 
-  const link = `https://hop.example.com/j/${code}`
-
-  const copy = async (text, key) => {
+  const create = async () => {
+    setLoading(true)
+    setError('')
     try {
-      await navigator.clipboard.writeText(text)
-      setCopied(key)
-      setTimeout(() => setCopied(''), 1500)
+      const r = await createRoom({ hostName })
+      setRoom(r)
+    } catch (e) {
+      setError(e.message || 'Không tạo được phòng')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Tạo phòng 1 lần khi vào màn (ref chặn StrictMode tạo 2 phòng)
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    create()
+  }, []) // eslint-disable-line
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(room.session_id)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
     } catch {
-      setCopied('')
+      setCopied(false)
     }
   }
 
@@ -32,7 +50,7 @@ export default function CreateMeeting({
       </button>
 
       <h1 className="mt-4 text-2xl font-bold">Bắt đầu ghi cuộc họp</h1>
-      <p className="text-stone-500">Bạn là {hostName}, trưởng nhóm</p>
+      <p className="text-stone-500">Bạn là {hostName}, chủ trì</p>
 
       <label className="mt-5 text-sm text-stone-500">Tên cuộc họp</label>
       <input
@@ -65,21 +83,25 @@ export default function CreateMeeting({
       <hr className="my-5 border-stone-200" />
 
       <h2 className="font-semibold">Mời mọi người</h2>
-      <p className="mt-1 text-stone-600">
-        Ai trong nhóm đang mở trang họp này sẽ tự thấy lời mời. Người khác thì gửi mã này:
-      </p>
-      <div className="mt-2 flex items-center gap-3">
-        <span className="text-3xl font-bold tracking-widest">{code}</span>
-        <button onClick={() => copy(code, 'code')} className="text-sm text-blue-900 underline">
-          {copied === 'code' ? 'Đã chép' : 'Sao chép'}
-        </button>
-      </div>
-      <div className="mt-2 text-stone-600">
-        hoặc gửi link{' '}
-        <button onClick={() => copy(link, 'link')} className="text-blue-900 underline">
-          {copied === 'link' ? 'Đã chép' : 'Sao chép link'}
-        </button>
-      </div>
+      <p className="mt-1 text-stone-600">Gửi mã phòng này cho mọi người để họ nhập khi vào cuộc họp:</p>
+
+      {loading && <p className="mt-2 text-stone-500">Đang tạo phòng…</p>}
+      {error && (
+        <div className="mt-2 text-red-700">
+          {error}{' '}
+          <button onClick={create} className="underline">
+            Thử lại
+          </button>
+        </div>
+      )}
+      {room && (
+        <div className="mt-2">
+          <p className="break-all text-lg font-bold">{room.session_id}</p>
+          <button onClick={copy} className="mt-1 text-sm text-blue-900 underline">
+            {copied ? 'Đã chép' : 'Sao chép mã'}
+          </button>
+        </div>
+      )}
 
       <p className="mt-6 text-sm text-stone-500">
         Mỗi người tự bật mic của mình và phải đồng ý trước khi được ghi. Âm thanh được gửi lên máy chủ của nhóm
@@ -87,8 +109,15 @@ export default function CreateMeeting({
       </p>
 
       <button
-        onClick={() => onOpenRoom?.({ title, group, needApproval, code })}
-        disabled={!title.trim()}
+        onClick={() =>
+          onOpenRoom?.({
+            sessionId: room.session_id,
+            hostToken: room.host_token,
+            userId: room.host_user_id,
+            userName: hostName,
+          })
+        }
+        disabled={!room || !title.trim()}
         className="mt-auto rounded-lg bg-blue-900 py-3 font-semibold text-white disabled:opacity-40"
       >
         Mở phòng chờ
