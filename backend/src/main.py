@@ -269,7 +269,9 @@ def create_room(payload: CreateRoomRequest):
     host_name = (payload.host_name or "").strip()
     if not host_user_id:
         raise HTTPException(400, "host_user_id is required")
-
+    if not db.get_user(host_user_id):
+        raise HTTPException(404, "Invalid user ID. Make sure to login first.")
+    
     session = db.create_session(
         host_user_id=host_user_id,
         host_token=secrets.token_urlsafe(16),
@@ -319,6 +321,8 @@ def join_room(session_id: str, payload: JoinRoomRequest):
         raise HTTPException(400, "user_name is required")
 
     user_id = (payload.user_id or "").strip() or secrets.token_hex(4)
+    if not db.get_user(user_id):
+        raise HTTPException(404, "Invalid user ID. Make sure to login first.")
     db.upsert_participant(session.session_id, user_id)
 
     return {
@@ -448,6 +452,7 @@ def confirm_tasks(session_id: str, payload: ConfirmTasksRequest):
         
         updated = db.update_task(
             task_id,
+            session_id=session.session_id,
             **fields,
             status=TASK_STATUS_CONFIRMED,
         )

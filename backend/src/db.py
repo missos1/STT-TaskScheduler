@@ -3,6 +3,7 @@ from typing import Optional
 import json
 import uuid
 
+from sqlalchemy import event
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from .config import (
@@ -17,6 +18,13 @@ from .config import (
 if DATABASE_URL.startswith("sqlite"):
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 engine = create_engine(DATABASE_URL, echo=False)
+
+if DATABASE_URL.startswith("sqlite"):
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragma(dbapi_conn, _conn_record):
+        cursor = dbapi_conn.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
 class MeetingSession(SQLModel, table=True):
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
@@ -297,14 +305,18 @@ def get_task(task_id: int) -> Optional[TaskEntry]:
         return db.get(TaskEntry, task_id)
 
 
-def update_task(task_id: int, **fields) -> Optional[TaskEntry]:
+def update_task(
+    task_id: int, session_id: Optional[str] = None, **fields
+) -> Optional[TaskEntry]:
     """Cap nhat mot task; cho phep gan None cho cac truong nullable."""
     with Session(engine) as db:
         task = db.get(TaskEntry, task_id)
         if task is None:
             return None
+        if session_id is not None and task.session_id != session_id:
+            return None
         for key, value in fields.items():
-            if hasattr(task, key):
+            if key not in ("id", "session_id") and hasattr(task, key):
                 setattr(task, key, value)
         db.add(task)
         db.commit()
