@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import useRecorder from '../../hooks/useRecorder'
+import { connect, sendAudio, disconnect } from '../../services/socket'
 
 const MOCK_LINES = [
   { id: 1, speaker: 'An', text: 'Tuần này Hoàng làm giao diện đăng nhập nhé, thứ Sáu demo cho cả nhóm.', time: '02:15' },
@@ -9,29 +10,71 @@ const MOCK_LINES = [
   { id: 5, speaker: 'Trung', text: 'Em đề xuất chia bản tóm tắt làm ba phần.', time: '04:40' },
 ]
 
+// Đặt true để dùng lời thoại giả (khi chưa có server)
+const USE_MOCK_LINES = false
+
 const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
 export default function RecordingScreen({
   title = 'Họp đồ án – Sprint 2',
   isHost = false,
   deviceId = '',
+  code = '2ad80937-112f-48a5-9b07-0938f74c9f68',
+  userId = 'u-hoang',
+  userName = 'Hoàng',
   onStop,
   onLeave,
 }) {
   const [seconds, setSeconds] = useState(0)
   const [lines, setLines] = useState([])
   const [bytes, setBytes] = useState(0)
+  const [wsState, setWsState] = useState('đang kết nối')
   const endRef = useRef(null)
+  const startRef = useRef(Date.now())
 
   const { recording, error, start, stop } = useRecorder({
     deviceId,
-    onChunk: (buf) => setBytes((b) => b + buf.byteLength), // sau này: gửi WebSocket ở đây
+    onChunk: (buf) => {
+      setBytes((b) => b + buf.byteLength)
+      sendAudio(buf)
+    },
   })
 
-  // Tự bật thu khi vào màn, tắt khi rời màn
+  // Kết nối server và bật thu khi vào màn; dọn dẹp khi rời màn
   useEffect(() => {
+    connect({
+      code,
+      userId,
+      userName,
+      onOpen: () => setWsState('đã kết nối'),
+      onClose: () => setWsState('mất kết nối'),
+      onError: (m) => setWsState(m),
+      onMessage: (data) => {
+        if (typeof data !== 'string') return
+        try {
+          const m = JSON.parse(data)
+          console.log('[WS msg]', m)
+          if (m.type === 'transcript') {
+            setLines((prev) => [
+              ...prev.filter((l) => l.id !== m.id),
+              {
+                id: m.id,
+                speaker: m.user_name,
+                text: m.text,
+                time: fmt(Math.max(0, Math.floor((Date.now() - startRef.current) / 1000))),
+              },
+            ])
+          }
+        } catch {
+          /* bỏ qua tin không phải JSON */
+        }
+      },
+    })
     start()
-    return () => stop()
+    return () => {
+      stop()
+      disconnect()
+    }
   }, []) // eslint-disable-line
 
   useEffect(() => {
@@ -40,6 +83,7 @@ export default function RecordingScreen({
   }, [])
 
   useEffect(() => {
+    if (!USE_MOCK_LINES) return
     let i = 0
     const t = setInterval(() => {
       if (i >= MOCK_LINES.length) return clearInterval(t)
@@ -65,6 +109,7 @@ export default function RecordingScreen({
           <p className="text-xs text-stone-400">
             {error ? `Lỗi mic: ${error}` : recording ? `Đã thu ${(bytes / 1024).toFixed(0)} KB` : 'Chưa thu'}
           </p>
+          <p className="text-xs text-stone-400">Server: {wsState}</p>
         </div>
         {isHost ? (
           <button onClick={onStop} className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm">
