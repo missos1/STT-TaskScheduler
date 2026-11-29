@@ -20,17 +20,23 @@ async function request(method, path, body) {
   return data
 }
 
-export const createRoom = ({ hostName }) =>
-  request('POST', '/api/rooms/create', { host_name: hostName })
+export const loginUser = ({ userId, userName, email }) =>
+  request('POST', '/api/login', { user_id: userId, user_name: userName, email })
+
+export const createRoom = ({ hostUserId, hostName }) =>
+  request('POST', '/api/rooms/create', { host_user_id: hostUserId, host_name: hostName })
 
 export const checkRoom = (sessionId) =>
   request('GET', `/api/rooms/${encodeURIComponent(sessionId)}`)
 
-export const joinRoom = (sessionId, { userName, userId }) =>
+export const joinRoom = (sessionId, { userId, userName }) =>
   request('POST', `/api/rooms/${encodeURIComponent(sessionId)}/join`, {
+    user_id: userId,
     user_name: userName,
-    ...(userId ? { user_id: userId } : {}),
   })
 
-export const closeRoom = (sessionId, hostToken) =>
-  request('POST', `/api/rooms/${encodeURIComponent(sessionId)}/close`, { host_token: hostToken })
+export const closeRoom = (sessionId, { hostUserId, hostToken }) =>
+  request('POST', `/api/rooms/${encodeURIComponent(sessionId)}/close`, {
+    host_user_id: hostUserId,
+    host_token: hostToken,
+  })

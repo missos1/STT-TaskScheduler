@@ -22,7 +22,7 @@ class MeetingSession(SQLModel, table=True):
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     meet_code: Optional[str] = Field(default=None, index=True)
     title: Optional[str] = None # Được AI tạo sau khi xong cuộc họp
-    host_name: str
+    host_user_id: str = Field(foreign_key="user.user_id", index=True)
     host_token: str
     status: str = Field(default=STATUS_ACTIVE)
     summary: Optional[str] = None
@@ -32,7 +32,7 @@ class MeetingSession(SQLModel, table=True):
 class TranscriptEntry(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     session_id: str = Field(foreign_key="meetingsession.session_id", index=True)
-    user_id: str # if google auth thi luu id google vao dau tot hon va tao bang user han hoi
+    user_id: str = Field(foreign_key="user.user_id", index=True)
     user_name: Optional[str] = None
     timestamp_ms: float
     text: str
@@ -50,30 +50,38 @@ class TaskEntry(SQLModel, table=True):
 class SessionParticipant(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     session_id: str = Field(foreign_key="meetingsession.session_id", index=True)
-    user_id: str
+    user_id: str = Field(foreign_key="user.user_id", index=True)
     # Can de ghi ten nguoi noi vao transcript sau khi phien ket thuc, luc do
     # ket noi WebSocket da dong va khong con biet ten nua.
-    user_name: Optional[str] = None
+
     # Thoi diem (ms, tinh tu luc tao phong) nhan duoc frame audio dau tien.
     # Nguoi vao muon thi file WAV cua ho bat dau tre hon; neu khong cong offset
     # nay, moi cau cua ho se bi danh dau som hon thuc te.
     start_offset_ms: float = Field(default=0.0)
     role: str = Field(default=ROLE_PARTICIPANT)
+    
+class User(SQLModel, table=True):
+    user_id: str = Field(default=None, primary_key=True)
+    user_name: Optional[str] = None
+    email: str
 
 def init_db() -> None:
     """Create all SQLite tables if they don't exist yet."""
     SQLModel.metadata.create_all(engine)
 
+def get_user(user_id : str,):
+    with Session(engine) as db:
+        return db.get(User, user_id)
 
 def create_session(
-    host_name: str,
+    host_user_id: str,
     host_token: str,
     meet_code: Optional[str] = None,
 ) -> MeetingSession:
     """Insert a new active MeetingSession and return it."""
     session = MeetingSession(
         meet_code=meet_code,
-        host_name=host_name,
+        host_user_id=host_user_id,
         host_token=host_token,
     )
     
@@ -209,11 +217,30 @@ def get_latest_session_by_code(meet_code: str) -> Optional[MeetingSession]:
     with Session(engine) as db:
         return db.exec(query).first()
 
+def upsert_user(
+    user_id: str,
+    user_name: str,
+    email: str
+) -> User:
+        
+    query = select(User).where(
+        User.user_id == user_id
+    )
+    with Session(engine) as db:
+        user = db.exec(query).first()
+        if user:
+            user.user_name = user_name
+            user.email = email
+        else :
+            user = User(user_id=user_id, user_name=user_name, email=email)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        return user
 
 def upsert_participant(
     session_id: str,
     user_id: str,
-    user_name: Optional[str] = None,
     role: str = ROLE_PARTICIPANT,
 ) -> SessionParticipant:
     """Ghi nhan mot nguoi tham gia; goi lai thi cap nhat ten/vai tro."""
@@ -224,13 +251,11 @@ def upsert_participant(
     with Session(engine) as db:
         row = db.exec(query).first()
         if row is not None:
-            if user_name:
-                row.user_name = user_name
             if role:
                 row.role = role
         else:
             row = SessionParticipant(
-                session_id=session_id, user_id=user_id, user_name=user_name, role=role
+                session_id=session_id, user_id=user_id, role=role
             )
         db.add(row)
         db.commit()
@@ -238,8 +263,12 @@ def upsert_participant(
         return row
 
 
-def get_participants(session_id: str) -> list[SessionParticipant]:
-    query = select(SessionParticipant).where(SessionParticipant.session_id == session_id)
+def get_participants(session_id: str) ->  list[tuple[SessionParticipant, Optional[User]]]:
+    query = (
+        select(SessionParticipant, User)
+        .where(SessionParticipant.session_id == session_id)
+        .join(User, SessionParticipant.user_id == User.user_id, isouter=True)
+    )
     with Session(engine) as db:
         return db.exec(query).all()
 

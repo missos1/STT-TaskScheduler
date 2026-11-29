@@ -170,18 +170,24 @@ async def _transcribe_worker() -> None:
 
 
 # ------------------------------------------------------------------- models
+class LoginUser(BaseModel):
+    user_id: str
+    user_name: str
+    email: str
+
 class CreateRoomRequest(BaseModel):
+    host_user_id: str
     host_name: str
 
 
 class JoinRoomRequest(BaseModel):
+    user_id: str
     user_name: str
-    user_id: Optional[str] = None
 
 
 class CloseRoomRequest(BaseModel):
+    host_user_id: str
     host_token: str
-
 
 class TaskPayload(BaseModel):
     id: str
@@ -233,10 +239,10 @@ def _serialize_entry(entry) -> dict:
     }
 
 
-def _serialize_participant(participant) -> dict:
+def _serialize_participant(participant, user=None) -> dict:
     return {
         "user_id": participant.user_id,
-        "user_name": participant.user_name,
+        "user_name": user.user_name if user else participant.user_id,
         "role": participant.role,
     }
 
@@ -250,19 +256,26 @@ def health_check():
         "llm": "ready" if pipeline._llm is not None else "chưa khởi tạo",
     }
 
+@app.post("/api/login")
+def login(payload: LoginUser):
+    data = {k: v.strip() for k, v in payload.model_dump().items()}
+    if not all(data.values()):
+        raise HTTPException(400, "user_id, user_name, and email are required")
+    return db.upsert_user(**data)
 
 @app.post("/api/rooms/create", status_code=201)
 def create_room(payload: CreateRoomRequest):
+    host_user_id = (payload.host_user_id or "").strip()
     host_name = (payload.host_name or "").strip()
-    if not host_name:
-        raise HTTPException(400, "host_name is required")
+    if not host_user_id:
+        raise HTTPException(400, "host_user_id is required")
 
     session = db.create_session(
-        host_name=host_name,
+        host_user_id=host_user_id,
         host_token=secrets.token_urlsafe(16),
     )
-    host_user_id = secrets.token_hex(4)
-    db.upsert_participant(session.session_id, host_user_id, host_name, role=ROLE_HOST)
+
+    db.upsert_participant(session.session_id, host_user_id, role=ROLE_HOST)
     log.info("Tạo phòng session %s (host %s)", session.session_id, host_name)
 
     return {
@@ -285,9 +298,9 @@ def check_room(session_id: str):
         "session_id": session.session_id,
         "active": session.status == STATUS_ACTIVE,
         "status": _CHECK_STATUS.get(session.status, session.status),
-        "host_name": session.host_name,
+        "host_name": db.get_user(session.host_user_id).user_name,
         "participants": [
-            _serialize_participant(p) for p in db.get_participants(session.session_id)
+            _serialize_participant(p, u) for p, u in db.get_participants(session.session_id)
         ],
     }
 
@@ -306,7 +319,7 @@ def join_room(session_id: str, payload: JoinRoomRequest):
         raise HTTPException(400, "user_name is required")
 
     user_id = (payload.user_id or "").strip() or secrets.token_hex(4)
-    db.upsert_participant(session.session_id, user_id, user_name)
+    db.upsert_participant(session.session_id, user_id)
 
     return {
         "session_id": session.session_id,
@@ -314,7 +327,7 @@ def join_room(session_id: str, payload: JoinRoomRequest):
         "user_name": user_name,
         "status": session.status,
         "participants": [
-            _serialize_participant(p) for p in db.get_participants(session.session_id)
+            _serialize_participant(p, u) for p, u in db.get_participants(session.session_id)
         ],
     }
 
@@ -477,7 +490,7 @@ async def ws_meet(
         await websocket.close(code=4001)
         return
 
-    db.upsert_participant(session.session_id, user_id, user_name)
+    db.upsert_participant(session.session_id, user_id)
     peer = _Peer(session, user_id, user_name)
     peer.ws = websocket
     _peers.setdefault(session.session_id, {})[user_id] = peer

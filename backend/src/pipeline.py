@@ -183,7 +183,7 @@ def process_session(session_id: str) -> None:
         # nguy cơ sinh ra bản trùng.
         live_users = {entry.user_id for entry in db.get_transcript(session_id)}
 
-        for participant in participants:
+        for participant, user in participants:
             if participant.user_id in live_users:
                 continue
 
@@ -208,14 +208,14 @@ def process_session(session_id: str) -> None:
                     db.add_transcript_entry(
                         session_id=session_id,
                         user_id=participant.user_id,
-                        user_name=participant.user_name or participant.user_id,
+                        user_name=(user.user_name if user else None) or participant.user_id,
                         timestamp_ms=started_ms + offset_ms + start * 1000,
                         text=text,
                         source=SRC_VOICE,
                     )
             except Exception as exc:  # noqa: BLE001
                 log.exception("Loi STT cho %s: %s", participant.user_id, exc)
-                notes.append(f"Lỗi phiên âm {participant.user_name or participant.user_id}: {exc}")
+                notes.append(f"Lỗi phiên âm {(user.user_name if user else None) or participant.user_id}: {exc}")
 
     entries = db.get_transcript(session_id)
 
