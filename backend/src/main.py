@@ -333,6 +333,29 @@ def login(payload: LoginUser):
         raise HTTPException(400, "user_id, user_name, and email are required")
     return db.upsert_user(**data)
 
+
+@app.get("/api/users/{user_id}/rooms")
+def list_user_rooms(user_id: str, limit: int = Query(20, ge=1, le=100)):
+    uid = (user_id or "").strip()
+    if not uid:
+        raise HTTPException(400, "user_id is required")
+
+    rows = db.get_user_sessions(uid, limit=limit)
+    rooms = []
+    for session, participant in rows:
+        host_user = db.get_user(session.host_user_id)
+        rooms.append(
+            {
+                "session_id": session.session_id,
+                "title": session.title,
+                "status": session.status,
+                "role": participant.role,
+                "host_name": host_user.user_name if host_user else "Chủ trì",
+                "created_at": session.created_at,
+            }
+        )
+    return {"rooms": rooms}
+
 @app.post("/api/rooms/create", status_code=201)
 def create_room(payload: CreateRoomRequest):
     host_user_id = (payload.host_user_id or "").strip()
@@ -508,6 +531,7 @@ def get_summary(session_id: str):
         # Side panel dua vao status nay de biet con phai hoi tiep hay khong.
         return {
             "session_id": session.session_id,
+            "title": session.title,
             "status": session.status,
             "summary": None,
             "decisions": [],
@@ -516,6 +540,7 @@ def get_summary(session_id: str):
 
     return {
         "session_id": session.session_id,
+        "title": session.title,
         "status": STATUS_READY,
         "meeting_time_iso": session.created_at,
         "summary": session.summary or "",

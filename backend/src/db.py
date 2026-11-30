@@ -293,6 +293,24 @@ def get_participants(session_id: str) ->  list[tuple[SessionParticipant, Optiona
         return db.exec(query).all()
 
 
+def get_user_sessions(
+    user_id: str, limit: int = 20
+) -> list[tuple[MeetingSession, SessionParticipant]]:
+    """Tra ve cac phien gan day ma nguoi dung da tham gia (moi nhat truoc)."""
+    query = (
+        select(MeetingSession, SessionParticipant)
+        .join(
+            SessionParticipant,
+            SessionParticipant.session_id == MeetingSession.session_id,
+        )
+        .where(SessionParticipant.user_id == user_id)
+        .order_by(MeetingSession.created_at.desc())
+        .limit(limit)
+    )
+    with Session(engine) as db:
+        return db.exec(query).all()
+
+
 def set_participant_start_offset(
     session_id: str, user_id: str, offset_ms: float
 ) -> None:
