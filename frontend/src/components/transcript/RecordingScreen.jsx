@@ -20,7 +20,7 @@ export default function RecordingScreen({
   isHost = false,
   deviceId = '',
   code = '2ad80937-112f-48a5-9b07-0938f74c9f68',
-  userId = 'u-hoang',
+  userId = '',
   userName = 'Hoàng',
   onStop,
   onLeave,

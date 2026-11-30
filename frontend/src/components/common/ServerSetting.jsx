@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getServerAddress, setServerAddress } from '../../services/settings'
 
-export default function ServerSetting() {
+export default function ServerSetting({ onSaved } = {}) {
   const [value, setValue] = useState('')
   const [saved, setSaved] = useState(false)
 
@@ -10,9 +10,11 @@ export default function ServerSetting() {
   }, [])
 
   const save = async () => {
-    setValue(await setServerAddress(value))
+    const next = await setServerAddress(value)
+    setValue(next)
     setSaved(true)
     setTimeout(() => setSaved(false), 1500)
+    onSaved?.(next)
   }
 
   return (
