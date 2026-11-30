@@ -4,15 +4,16 @@ import json
 import uuid
 
 from sqlalchemy import event
-from sqlmodel import Field, Session, SQLModel, create_engine, select
+from sqlmodel import Field, Session, SQLModel, create_engine, delete, select
 
 from .config import (
     DATABASE_URL,
     DB_PATH,
+    OPEN_STATUSES,
     ROLE_PARTICIPANT,
     SRC_VOICE,
-    STATUS_ACTIVE,
     STATUS_READY,
+    STATUS_WAITING,
 )
 
 if DATABASE_URL.startswith("sqlite"):
@@ -32,7 +33,7 @@ class MeetingSession(SQLModel, table=True):
     title: Optional[str] = None # Được AI tạo sau khi xong cuộc họp
     host_user_id: str = Field(foreign_key="user.user_id", index=True)
     host_token: str
-    status: str = Field(default=STATUS_ACTIVE)
+    status: str = Field(default=STATUS_WAITING)
     summary: Optional[str] = None
     decisions_json: str = Field(default="[]")
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
@@ -85,12 +86,15 @@ def create_session(
     host_user_id: str,
     host_token: str,
     meet_code: Optional[str] = None,
+    title: Optional[str] = None,
 ) -> MeetingSession:
-    """Insert a new active MeetingSession and return it."""
+    """Insert a new MeetingSession in waiting state and return it."""
     session = MeetingSession(
         meet_code=meet_code,
+        title=title,
         host_user_id=host_user_id,
         host_token=host_token,
+        status=STATUS_WAITING,
     )
     
     with Session(engine) as db:
@@ -101,22 +105,14 @@ def create_session(
 
 
 def get_active_session_by_code(meet_code: str) -> Optional[MeetingSession]:
-    """Find the currently active session for a given Google Meet code."""
+    """Find the currently open (waiting/recording) session for a given Google Meet code."""
     query = select(MeetingSession).where(
         MeetingSession.meet_code == meet_code,
-        MeetingSession.status == STATUS_ACTIVE,
+        MeetingSession.status.in_(OPEN_STATUSES),
     )
     
     with Session(engine) as db:
         return db.exec(query).first() 
-
-def get_session(session_id: str) -> Optional[MeetingSession]:
-    query = select(MeetingSession).where(
-            MeetingSession.session_id == session_id,
-    )
-    
-    with Session(engine) as db:
-        return db.exec(query).first()
 
 
 def update_session_status(session_id: str, new_status: str) -> Optional[MeetingSession]:
@@ -131,6 +127,20 @@ def update_session_status(session_id: str, new_status: str) -> Optional[MeetingS
         db.commit()
         db.refresh(session)
         return session
+
+
+def delete_session(session_id: str) -> bool:
+    """Xoa phien va cac ban ghi lien quan (dung khi dong phong luc chua bat dau ghi)."""
+    with Session(engine) as db:
+        session = db.get(MeetingSession, session_id)
+        if not session:
+            return False
+        db.exec(delete(SessionParticipant).where(SessionParticipant.session_id == session_id))
+        db.exec(delete(TranscriptEntry).where(TranscriptEntry.session_id == session_id))
+        db.exec(delete(TaskEntry).where(TaskEntry.session_id == session_id))
+        db.delete(session)
+        db.commit()
+        return True
 
 def add_transcript_entry(
     session_id: str,
@@ -249,9 +259,9 @@ def upsert_user(
 def upsert_participant(
     session_id: str,
     user_id: str,
-    role: str = ROLE_PARTICIPANT,
+    role: Optional[str] = None,
 ) -> SessionParticipant:
-    """Ghi nhan mot nguoi tham gia; goi lai thi cap nhat ten/vai tro."""
+    """Ghi nhan mot nguoi tham gia; giu nguyen role cu neu khong truyen role moi."""
     query = select(SessionParticipant).where(
         SessionParticipant.session_id == session_id,
         SessionParticipant.user_id == user_id,
@@ -263,7 +273,9 @@ def upsert_participant(
                 row.role = role
         else:
             row = SessionParticipant(
-                session_id=session_id, user_id=user_id, role=role
+                session_id=session_id,
+                user_id=user_id,
+                role=role or ROLE_PARTICIPANT,
             )
         db.add(row)
         db.commit()
