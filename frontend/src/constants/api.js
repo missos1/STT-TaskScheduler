@@ -1,4 +1,4 @@
-import {getServerAddress} from '../utils/serverAddress';
+import {getServerAddress} from '../services/settings.js';
 
 // Backend address (FastAPI, see api_contract_and_roadmap.md §3).
 export const API_BASE_URL = getServerAddress().then((addr) => `http://${addr}`)
