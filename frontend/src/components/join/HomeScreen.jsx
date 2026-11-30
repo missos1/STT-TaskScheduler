@@ -1,18 +1,36 @@
 import { useState } from 'react'
 import ServerSetting from '../common/ServerSetting'
 
-const RECENT = [
-  { id: 1, title: 'Họp đồ án – Sprint 1', date: '07/11', note: '2 việc của bạn' },
-  { id: 2, title: 'Chốt đề tài', date: '31/10', note: '' },
-]
-
-export default function HomeScreen({ userName = 'Hoàng', onJoin, onCreate }) {
+export default function HomeScreen({ user, onSignOut, onJoin, onCreate }) {
   const [code, setCode] = useState('')
 
   return (
     <div className="min-h-screen bg-stone-50 p-6 text-stone-900">
       <h1 className="text-2xl font-bold">Ghi chú cuộc họp</h1>
-      <p className="text-stone-500">Xin chào {userName}</p>
+
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {user?.picture && (
+            <img
+              src={user.picture}
+              alt={user.name}
+              referrerPolicy="no-referrer"
+              className="h-8 w-8 rounded-full"
+            />
+          )}
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-stone-800">{user?.name}</p>
+            <p className="truncate text-xs text-stone-500">{user?.email}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onSignOut?.()}
+          className="shrink-0 text-xs text-stone-500 underline hover:text-stone-800"
+        >
+          Đăng xuất
+        </button>
+      </div>
 
       <section className="mt-6">
         <h2 className="font-semibold">Vào một cuộc họp</h2>
@@ -47,22 +65,7 @@ export default function HomeScreen({ userName = 'Hoàng', onJoin, onCreate }) {
         </button>
       </section>
 
-      <hr className="my-6 border-stone-200" />
-
-      <section>
-        <h2 className="font-semibold">Gần đây</h2>
-        <ul className="mt-2 divide-y divide-stone-200">
-          {RECENT.map((m) => (
-            <li key={m.id} className="flex justify-between py-3">
-              <span>{m.title}</span>
-              <span className="text-stone-500">
-                {m.date}{m.note && ` · ${m.note}`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <ServerSetting />
+      <ServerSetting onSaved={() => onSignOut?.()} />
     </div>
   )
 }

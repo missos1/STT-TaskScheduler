@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import LoginScreen from './components/join/LoginScreen'
 import HomeScreen from './components/join/HomeScreen'
 import PreJoinScreen from './components/join/PreJoinScreen'
 import WaitingRoom from './components/join/WaitingRoom'
@@ -6,9 +7,10 @@ import CreateMeeting from './components/host/CreateMeeting'
 import HostWaitingRoom from './components/host/HostWaitingRoom'
 import RecordingScreen from './components/transcript/RecordingScreen'
 import MeetingResultPanel from './components/summary/MeetingResultPanel'
+import { getSavedUser, signIn, signOut } from './services/auth'
 import { closeRoom } from './services/rooms'
 
-const EMPTY = { sessionId: '', hostToken: '', userId: '', userName: '' }
+const EMPTY = { sessionId: '', hostToken: '' }
 
 export default function App() {
   const [screen, setScreen] = useState(() => {
@@ -18,14 +20,59 @@ export default function App() {
   const [isHost, setIsHost] = useState(false)
   const [deviceId, setDeviceId] = useState('')
   const [session, setSession] = useState(EMPTY)
+  const [displayName, setDisplayName] = useState('')
+  const [user, setUser] = useState(null)
+  const [authReady, setAuthReady] = useState(false)
+  const [authError, setAuthError] = useState('')
+
+  useEffect(() => {
+    getSavedUser()
+      .then(setUser)
+      .finally(() => setAuthReady(true))
+  }, [])
+
+  const handleSignIn = async () => {
+    setAuthError('')
+    try {
+      setUser(await signIn())
+    } catch (e) {
+      setAuthError(e.message || 'Đăng nhập thất bại')
+    }
+  }
+
+  const handleSignOut = async () => {
+    await signOut()
+    setUser(null)
+    setSession(EMPTY)
+    setScreen('home')
+  }
 
   const stopMeeting = async () => {
     try {
-      if (session.hostToken) await closeRoom(session.sessionId, session.hostToken)
+      if (session.hostToken) {
+        await closeRoom(session.sessionId, { hostUserId: user.id, hostToken: session.hostToken })
+      }
     } catch (e) {
       console.error('closeRoom lỗi', e)
     }
     setScreen('summary')
+  }
+
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-stone-50 text-sm text-stone-500">
+        Đang tải…
+      </div>
+    )
+  }
+
+  if (!user) {
+    return (
+      <>
+        <LoginScreen onSignIn={handleSignIn} />
+        {authError && <p className="px-6 pb-6 text-sm text-red-700">{authError}</p>}
+      </>
+    )
   }
 
   switch (screen) {
@@ -33,10 +80,12 @@ export default function App() {
       return (
         <PreJoinScreen
           sessionId={session.sessionId}
+          userId={user.id}
+          defaultName={user.name}
           onBack={() => setScreen('home')}
           onEnter={(info) => {
             setDeviceId(info.deviceId)
-            setSession((s) => ({ ...s, userId: info.userId, userName: info.name }))
+            setDisplayName(info.name)
             setIsHost(false)
             setScreen('waiting')
           }}
@@ -47,14 +96,13 @@ export default function App() {
     case 'create':
       return (
         <CreateMeeting
+          hostName={user.name}
+          hostUserId={user.id}
           onBack={() => setScreen('home')}
           onOpenRoom={(room) => {
-            setSession({
-              sessionId: room.sessionId,
-              hostToken: room.hostToken,
-              userId: room.userId,
-              userName: room.userName,
-            })
+            setSession({ sessionId: room.sessionId, hostToken: room.hostToken })
+            setDeviceId(room.deviceId)
+            setDisplayName(user.name)
             setIsHost(true)
             setScreen('hostwait')
           }}
@@ -62,11 +110,7 @@ export default function App() {
       )
     case 'hostwait':
       return (
-        <HostWaitingRoom
-          code={session.sessionId}
-          onStart={() => setScreen('recording')}
-          onWait={() => {}}
-        />
+        <HostWaitingRoom code={session.sessionId} onStart={() => setScreen('recording')} onWait={() => {}} />
       )
     case 'recording':
       return (
@@ -74,8 +118,8 @@ export default function App() {
           isHost={isHost}
           deviceId={deviceId}
           code={session.sessionId}
-          userId={session.userId}
-          userName={session.userName}
+          userId={user.id}
+          userName={displayName || user.name}
           onStop={stopMeeting}
           onLeave={() => setScreen('home')}
         />
@@ -85,6 +129,8 @@ export default function App() {
     default:
       return (
         <HomeScreen
+          user={user}
+          onSignOut={handleSignOut}
           onJoin={(code) => {
             setSession({ ...EMPTY, sessionId: (code || '').trim().toLowerCase() })
             setScreen('prejoin')

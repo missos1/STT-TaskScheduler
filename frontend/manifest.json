@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvR3FU9kXq+9ueuHsIMuo0yNS3ukxDJJH0thfAReVejPKsmy2Gy3nxMY1L0mvvhA7w7iDq4ZAxuBIhqN1eGIW4noS5VwqZRK53ekJe5w+aZLkPvtJcZW9dVKKZPtMRbzNzY37Icfu3f0ZWDuyFAVpba0SgE/XctfaDk3rlFJPaRsxXL98NauLbQj3nJEp7SeQs2N46ZPjsnmCbHDdM8E9VrTnQK4zRkD2H1Y3cnV07b/5Ui5wibTZ5m/aSZ68+uJJ6Lbeb7dSqX4qkwv2yDYB5Ostx1B1ONq5Rd0Oc1PzpWiZbe8kH69/ztIw7HKFmAKDTtmwEh40bRazbnNB7bZGIQIDAQAB",
   "name": "Meeting Assistant",
   "version": "0.1.0",
   "description": "Tro ly ghi chu cuoc hop",
@@ -8,6 +9,13 @@
   "background": { "service_worker": "src/background.js", "type": "module" },
   "permissions": ["sidePanel", "offscreen", "storage", "identity", "tabs"],
   "web_accessible_resources": [
-  { "resources": ["mic-permission.html", "pcm-worklet.js"], "matches": ["<all_urls>"] }
-]
+  { "resources": ["mic-permission.html", "pcm-worklet.js"], "matches": ["<all_urls>"] }],
+  "oauth2": {
+    "client_id": "685686125094-k73ojk4ism7o6nagjuiqn62lnp92nd6n.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/userinfo.profile",
+      "https://www.googleapis.com/auth/userinfo.email",
+      "https://www.googleapis.com/auth/calendar.events"
+    ]
+  }
 }

@@ -47,3 +47,8 @@ htmlcov/
 *.userossc
 *.sln
 *.sw?
+
+*.ps1
+*.sh
+!front_dev_script.ps1
+!server_dev_script.ps1

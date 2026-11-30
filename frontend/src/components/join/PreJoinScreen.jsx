@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import useMic from '../../hooks/useMic'
 import { checkRoom, joinRoom } from '../../services/rooms'
 
-export default function PreJoinScreen({ sessionId, defaultName = 'Hoàng', onBack, onEnter }) {
+export default function PreJoinScreen({ sessionId, userId, defaultName = 'Hoàng', onBack, onEnter }) {
   const [name, setName] = useState(defaultName)
   const [agree, setAgree] = useState(false)
   const [room, setRoom] = useState(null)
@@ -30,8 +30,8 @@ export default function PreJoinScreen({ sessionId, defaultName = 'Hoàng', onBac
     setJoining(true)
     setError('')
     try {
-      const j = await joinRoom(sessionId, { userName: name.trim() })
-      onEnter?.({ name: name.trim(), deviceId, userId: j.user_id })
+      await joinRoom(sessionId, { userId, userName: name.trim() })
+      onEnter?.({ name: name.trim(), deviceId })
     } catch (e) {
       setError(e.message || 'Không vào được phòng')
       setJoining(false)
