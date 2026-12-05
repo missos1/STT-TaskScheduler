@@ -67,12 +67,17 @@ export function toConfirmPayload(task) {
   }
 }
 
-export const DEADLINE_ERROR_MESSAGE = 'Hạn hoàn thành không được trước thời điểm bắt đầu cuộc họp.'
+export const DEADLINE_ERROR_MESSAGE = 'Hạn không được trước ngày họp.'
 
+// true if the deadline falls on a day before the meeting day.
+// Compares with 00:00 of the meeting day, so a date-only deadline on the
+// meeting day itself (e.g. "2026-12-05T00:00:00+07:00") is still allowed.
 export function isDueDateBeforeMeeting(dueDateIso, meetingTimeIso) {
-  if(!dueDateIso || !meetingTimeIso) return false
+  if (!dueDateIso || !meetingTimeIso) return false
   const due = new Date(dueDateIso).getTime()
-  const meeting = new Date(meetingTimeIso).getTime()
-  return Number.isFinite(due) && Number.isFinite(meeting) && due < meeting
+  const meetingDayStart = new Date(meetingTimeIso)
+  meetingDayStart.setHours(0, 0, 0, 0)
+  const start = meetingDayStart.getTime()
+  return Number.isFinite(due) && Number.isFinite(start) && due < start
 }
 

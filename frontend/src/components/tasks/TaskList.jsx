@@ -55,15 +55,23 @@ function handleSave(id, fields) {
 }
  
   // Mark tasks as synced using the per-target results from the server.
+  // Update task status from the per-target results of POST /tasks/confirm.
+  // Any result except "not_found" means the server saved the task (confirmed);
+  // "synced" means it also reached Calendar/Notion. "not_configured" = saved only.
   function handleSent(results) {
+    const savedIds = new Set(results.filter((r) => r.status !== 'not_found').map((r) => r.task_id))
     const syncedIds = new Set(results.filter((r) => r.status === 'synced').map((r) => r.task_id))
     setTasks((current) =>
-      current.map((t) => (syncedIds.has(t.id) ? { ...t, status: 'synced' } : t)),
+      current.map((t) => {
+        if (syncedIds.has(t.id)) return { ...t, status: 'synced' }
+        if (savedIds.has(t.id)) return { ...t, status: 'confirmed' }
+        return t
+      }),
     )
   }
  
   const pendingCount = tasks.filter((t) => t.review === 'pending').length
-  const readyToSend = tasks.filter((t) => t.review === 'approved' && t.status !== 'synced')
+  const readyToSend = tasks.filter((t) => t.review === 'approved' && t.status === 'draft')
  
   if (tasks.length === 0) {
     return <p className="py-6 text-sm text-muted">Cuộc họp này không có việc nào được giao.</p>

@@ -125,7 +125,7 @@ export default function App() {
         />
       )
     case 'summary':
-      return <MeetingResultPanel sessionId={session.sessionId || 'f89c1282-c45d-45b7-b3fe-1c098aa0f1c3'} />
+      return <MeetingResultPanel sessionId={session.sessionId} onBack={() => setScreen('home')} />
     default:
       return (
         <HomeScreen

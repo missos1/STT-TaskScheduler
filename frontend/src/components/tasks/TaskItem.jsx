@@ -19,7 +19,7 @@ const linkButton = 'min-h-8 text-sm'
  * task.status: "draft" | "confirmed" | "synced"    (from the API)
  */
 export default function TaskItem({ task, isEditing, onApprove, onSkip, onUndo, onEdit, onSave, onCancel, meetingTimeIso, validationError }) {
-  const isSynced = task.status === 'synced'
+  const isSynced = task.status === 'confirmed' || task.status === 'synced'
   const isSkipped = task.review === 'skipped'
   const dueText = formatDueDate(task.due_date_iso)
   const dotKey = isSynced ? 'synced' : task.review
@@ -72,7 +72,11 @@ export default function TaskItem({ task, isEditing, onApprove, onSkip, onUndo, o
             {isEdited(task) && <span className="text-[13px] text-muted">Bạn đã sửa việc này.</span>}
  
             {/* Actions depend on where the task is in the review flow */}
-            {isSynced && <span className="text-sm text-ok">Đã gửi đi</span>}
+            {isSynced && (
+              <span className="text-sm text-ok">
+                {task.status === 'synced' ? 'Đã gửi đi' : 'Đã lưu chính thức'}
+              </span>
+            )}
  
             {!isSynced && task.review === 'pending' && (
               <div className="mt-1 flex items-center gap-4.5">

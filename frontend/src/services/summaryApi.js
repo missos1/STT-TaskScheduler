@@ -1,14 +1,17 @@
-import { API_BASE_URL, USE_MOCK } from '../constants/api'
+import { getApiBaseUrl, USE_MOCK } from '../constants/api'
 import { MOCK_SUMMARY, MOCK_SUMMARY_PROCESSING } from '../mocks/summaryMock'
 
 // Small fetch wrapper: JSON in, JSON out, throw on non-2xx.
 async function request(path, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const baseUrl = await getApiBaseUrl()
+  const response = await fetch(`${baseUrl}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   })
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status} on ${path}`)
+    const error = new Error(`HTTP ${response.status} on ${path}`)
+    error.status = response.status
+    throw error
   }
   return response.json()
 }

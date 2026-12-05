@@ -6,7 +6,7 @@ import { getSummary } from '../services/summaryApi'
  * Polls GET /summary until status === "ready".
  * Returns { data, error, retry }:
  *   data  - last response from the server (null before the first answer)
- *   error - error message string, or null
+ *   error - { message, status } of the last failed request, or null (status 404 = the room no longer exists, e.g. closed while waiting)
  *   retry - call to start polling again after an error
  */
 export function useSummary(sessionId) {
@@ -31,7 +31,7 @@ export function useSummary(sessionId) {
           timerId = setTimeout(poll, POLL_INTERVAL_MS)
         }
       } catch (err) {
-        if (!cancelled) setError(err.message)
+        if (!cancelled) setError({ message: err.message, status: err.status ?? null })
       }
     }
  

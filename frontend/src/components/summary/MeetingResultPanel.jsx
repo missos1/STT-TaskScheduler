@@ -22,7 +22,7 @@ function formatMeetingTime(iso) {
  * Side-panel screen after the room is closed: summary + task review.
  * Props: sessionId (UUID of the meeting session)
  */
-export default function MeetingResultPanel({ sessionId }) {
+export default function MeetingResultPanel({ sessionId, onBack }) {
   const { data, error, retry } = useSummary(sessionId)
   const [tab, setTab] = useState('summary')
  
@@ -31,9 +31,15 @@ export default function MeetingResultPanel({ sessionId }) {
   return (
     <div className="flex h-full flex-col bg-paper font-sans text-ink">
       <header className="flex flex-col gap-1 px-5 pt-4">
+        {onBack && (
+          <button type="button" onClick={onBack} className="self-start text-[13px] text-accent underline underline-offset-3">
+            ← Về trang chính
+          </button>
+        )}
         <h1 className="text-base font-semibold">Kết quả cuộc họp</h1>
         <p className="text-[13px] text-muted">
-          {sessionId}
+          {/* Full UUID is noise for people; the first 8 chars are enough to tell meetings apart. */}
+          Mã {sessionId.slice(0, 8)}
           {data?.meeting_time_iso && ` · họp lúc ${formatMeetingTime(data.meeting_time_iso)}`}
         </p>
  

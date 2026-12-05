@@ -9,11 +9,11 @@ import { toConfirmPayload } from './taskFormat'
  * Props: sessionId, tasks (approved, not yet synced), pendingCount, onSent(results)
  */
 export default function SendTasksBar({ sessionId, tasks, pendingCount, onSent }) {
-  const [targets, setTargets] = useState(['google_calendar'])
+  const [targets, setTargets] = useState([])
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState(null) // { kind: "ok" | "error", text }
  
-  const canSend = tasks.length > 0 && targets.length > 0 && !sending
+  const canSend = tasks.length > 0 && !sending
  
   // Add or remove one target id from the selected list.
   function toggleTarget(id) {
@@ -28,7 +28,15 @@ export default function SendTasksBar({ sessionId, tasks, pendingCount, onSent })
     try {
       const response = await confirmTasks(sessionId, tasks.map(toConfirmPayload), targets)
       onSent(response.results)
-      setMessage({ kind: 'ok', text: `Đã gửi ${response.synced_count} việc.` })
+      // Targets the server could not push to yet (no Calendar/Notion integration).
+      const notConfigured = [
+        ...new Set(response.results.filter((r) => r.status === 'not_configured').map((r) => r.target)),
+      ]
+      const names = SYNC_TARGETS.filter((t) => notConfigured.includes(t.id)).map((t) => t.label)
+      const text = names.length
+        ? `Đã lưu ${response.synced_count} việc. ${names.join(', ')} chưa được kết nối nên chưa đồng bộ.`
+        : `Đã lưu ${response.synced_count} việc.`
+      setMessage({ kind: 'ok', text })
     } catch {
       setMessage({ kind: 'error', text: 'Gửi chưa được. Kiểm tra kết nối rồi thử lại.' })
     } finally {
@@ -39,7 +47,7 @@ export default function SendTasksBar({ sessionId, tasks, pendingCount, onSent })
   return (
     <div className="sticky bottom-0 flex flex-col gap-2.5 border-t border-line bg-paper py-3.5">
       <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
-        <legend className="mb-1 text-[13px] text-muted">Gửi tới</legend>
+        <legend className="mb-1 text-[13px] text-muted">Đồng bộ thêm tới (không bắt buộc)</legend>
         {SYNC_TARGETS.map((target) => (
           <label key={target.id} className="flex items-center gap-1.5 text-sm">
             <input
