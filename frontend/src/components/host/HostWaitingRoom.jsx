@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 const MEMBERS = [
   { name: 'An', you: true, state: 'ok', note: 'Đã vào, mic nghe rõ' },
   { name: 'Hoàng', state: 'ok', note: 'Đã vào, mic nghe rõ' },
@@ -9,12 +11,28 @@ const DOT = { ok: 'bg-emerald-700', warn: 'bg-amber-600', absent: 'border border
 const TEXT = { ok: 'text-stone-500', warn: 'text-amber-700', absent: 'text-stone-500' }
 
 export default function HostWaitingRoom({ code = 'K7Q-24M', members = MEMBERS, onStart, onWait }) {
+  const [copied, setCopied] = useState(false)
   const hasAbsent = members.some((m) => m.state === 'absent')
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      setCopied(false)
+    }
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-stone-50 p-6 text-stone-900">
       <h1 className="text-2xl font-bold">Đợi mọi người vào</h1>
-      <p className="text-stone-500">Mã {code}</p>
+      <div className="mt-1 flex items-center justify-between gap-2">
+        <p className="break-all text-sm text-stone-500">Mã {code}</p>
+        <button type="button" onClick={copyCode} className="shrink-0 text-sm text-blue-900 underline">
+          {copied ? 'Đã chép' : 'Sao chép mã'}
+        </button>
+      </div>
 
       <ul className="mt-4 divide-y divide-stone-200 border-y border-stone-200">
         {members.map((m) => (

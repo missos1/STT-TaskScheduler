@@ -31,7 +31,7 @@ export default function PreJoinScreen({ sessionId, userId, defaultName = 'Hoàng
     setError('')
     try {
       await joinRoom(sessionId, { userId, userName: name.trim() })
-      onEnter?.({ name: name.trim(), deviceId })
+      onEnter?.({ name: name.trim(), deviceId, title: room?.title || '' })
     } catch (e) {
       setError(e.message || 'Không vào được phòng')
       setJoining(false)

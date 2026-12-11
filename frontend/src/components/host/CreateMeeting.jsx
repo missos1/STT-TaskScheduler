@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import useMic from '../../hooks/useMic'
 import { createRoom } from '../../services/rooms'
 
@@ -8,42 +8,29 @@ export default function CreateMeeting({ hostName = 'Hoàng', hostUserId, onBack,
   const [title, setTitle] = useState('Họp đồ án – Sprint 2')
   const [group, setGroup] = useState(GROUPS[0])
   const [needApproval, setNeedApproval] = useState(true)
-  const [copied, setCopied] = useState(false)
-  const [room, setRoom] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const started = useRef(false)
   const { status, devices, deviceId, setDeviceId, level, openPermissionTab } = useMic()
 
-  const create = async () => {
+  const canStart = title.trim() && status === 'granted' && !loading
+
+  const handleOpenRoom = async () => {
     setLoading(true)
     setError('')
     try {
-      setRoom(await createRoom({ hostUserId, hostName }))
+      const room = await createRoom({ hostUserId, hostName, title: title.trim() })
+      onOpenRoom?.({
+        sessionId: room.session_id,
+        hostToken: room.host_token,
+        deviceId,
+        title: title.trim(),
+      })
     } catch (e) {
-      setError(e.message || 'Không tạo được phòng')
-    } finally {
+      const msg = e?.message === 'Failed to fetch' ? 'Không kết nối được máy chủ' : e?.message
+      setError(msg || 'Không tạo được phòng')
       setLoading(false)
     }
   }
-
-  useEffect(() => {
-    if (started.current) return
-    started.current = true
-    create()
-  }, []) // eslint-disable-line
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(room.session_id)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      setCopied(false)
-    }
-  }
-
-  const canStart = room && title.trim() && status === 'granted'
 
   return (
     <div className="flex min-h-screen flex-col bg-stone-50 p-6 text-stone-900">
@@ -84,27 +71,7 @@ export default function CreateMeeting({ hostName = 'Hoàng', hostUserId, onBack,
 
       <hr className="my-5 border-stone-200" />
 
-      <h2 className="font-semibold">Mời mọi người</h2>
-      <p className="mt-1 text-stone-600">Gửi mã phòng này cho mọi người để họ nhập khi vào cuộc họp:</p>
-      {loading && <p className="mt-2 text-stone-500">Đang tạo phòng…</p>}
-      {error && (
-        <div className="mt-2 text-red-700">
-          {error}{' '}
-          <button onClick={create} className="underline">
-            Thử lại
-          </button>
-        </div>
-      )}
-      {room && (
-        <div className="mt-2">
-          <p className="break-all text-lg font-bold">{room.session_id}</p>
-          <button onClick={copy} className="mt-1 text-sm text-blue-900 underline">
-            {copied ? 'Đã chép' : 'Sao chép mã'}
-          </button>
-        </div>
-      )}
-
-      <label className="mt-4 text-sm text-stone-500">Micro</label>
+      <label className="text-sm text-stone-500">Micro</label>
       {status === 'granted' ? (
         <select
           value={deviceId}
@@ -140,14 +107,14 @@ export default function CreateMeeting({ hostName = 'Hoàng', hostUserId, onBack,
         và dịch vụ chuyển giọng nói thành chữ.
       </p>
 
+      {error && <p className="mt-4 text-sm text-red-700">{error}</p>}
+
       <button
-        onClick={() =>
-          onOpenRoom?.({ sessionId: room.session_id, hostToken: room.host_token, deviceId })
-        }
+        onClick={handleOpenRoom}
         disabled={!canStart}
         className="mt-auto rounded-lg bg-blue-900 py-3 font-semibold text-white disabled:opacity-40"
       >
-        Mở phòng chờ
+        {loading ? 'Đang tạo phòng…' : 'Mở phòng chờ'}
       </button>
     </div>
   )

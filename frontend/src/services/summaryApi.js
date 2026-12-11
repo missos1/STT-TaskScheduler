@@ -1,9 +1,11 @@
-import { API_BASE_URL, USE_MOCK } from '../constants/api'
+import { USE_MOCK } from '../constants/api'
 import { MOCK_SUMMARY, MOCK_SUMMARY_PROCESSING } from '../mocks/summaryMock'
+import { getServerBaseUrl } from './rooms'
 
 // Small fetch wrapper: JSON in, JSON out, throw on non-2xx.
 async function request(path, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const baseUrl = await getServerBaseUrl()
+  const response = await fetch(`${baseUrl}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   })
@@ -24,7 +26,7 @@ let mockSummaryCalls = 0
 
 /**
  * GET /api/rooms/{session_id}/summary
- * Returns { session_id, status, meeting_time_iso?, summary, decisions[], tasks[] }
+ * Returns { session_id, title?, status, meeting_time_iso?, summary, decisions[], tasks[] }
  */
 export async function getSummary(sessionId) {
   if (USE_MOCK) {
@@ -33,6 +35,18 @@ export async function getSummary(sessionId) {
     return mockSummaryCalls < 3 ? MOCK_SUMMARY_PROCESSING : MOCK_SUMMARY
   }
   return request(`/api/rooms/${encodeURIComponent(sessionId)}/summary`)
+}
+
+/**
+ * GET /api/rooms/{session_id}/transcript
+ * Returns { session_id, status, transcript: [{ id, user_id, user_name, timestamp_ms, text }] }
+ */
+export async function getTranscript(sessionId) {
+  if (USE_MOCK) {
+    await wait(200)
+    return { session_id: sessionId, status: 'ready', transcript: [] }
+  }
+  return request(`/api/rooms/${encodeURIComponent(sessionId)}/transcript`)
 }
 
 /**

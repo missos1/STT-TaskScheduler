@@ -5,9 +5,13 @@ import { crx } from '@crxjs/vite-plugin'
 import manifest from './manifest.json' with { type: 'json' }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), crx({ manifest })],build: {
+  plugins: [react(), tailwindcss(), crx({ manifest })],
+  build: {
     rollupOptions: {
-      input: { micPermission: 'mic-permission.html' },
+      input: {
+        micPermission: 'mic-permission.html',
+        meetingPopup: 'meeting-popup.html',
+      },
     },
   },
 })
