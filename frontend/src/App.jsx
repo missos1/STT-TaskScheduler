@@ -8,7 +8,7 @@ import HostWaitingRoom from './components/host/HostWaitingRoom'
 import RecordingScreen from './components/transcript/RecordingScreen'
 import MeetingResultPanel from './components/summary/MeetingResultPanel'
 import { getSavedUser, signIn, signOut } from './services/auth'
-import { closeRoom } from './services/rooms'
+import { checkRoom, closeRoom } from './services/rooms'
 
 const EMPTY = { sessionId: '', hostToken: '' }
 
@@ -30,6 +30,17 @@ export default function App() {
       .then(setUser)
       .finally(() => setAuthReady(true))
   }, [])
+
+  // Thành viên tự sang màn kết quả khi Host đóng phòng
+  useEffect(() => {
+    if (screen !== 'recording' || isHost || !session.sessionId) return
+    const t = setInterval(() => {
+      checkRoom(session.sessionId)
+        .then((r) => r.active === false && setScreen('summary'))
+        .catch(() => {})
+    }, 3000)
+    return () => clearInterval(t)
+  }, [screen, isHost, session.sessionId])
 
   const handleSignIn = async () => {
     setAuthError('')
@@ -92,7 +103,14 @@ export default function App() {
         />
       )
     case 'waiting':
-      return <WaitingRoom onLeave={() => setScreen('home')} onDemoStart={() => setScreen('recording')} />
+      return (
+        <WaitingRoom
+          sessionId={session.sessionId}
+          userId={user.id}
+          onLeave={() => setScreen('home')}
+          onEnterRoom={() => setScreen('recording')}
+        />
+      )
     case 'create':
       return (
         <CreateMeeting
@@ -110,7 +128,11 @@ export default function App() {
       )
     case 'hostwait':
       return (
-        <HostWaitingRoom code={session.sessionId} onStart={() => setScreen('recording')} onWait={() => {}} />
+        <HostWaitingRoom
+          code={session.sessionId}
+          userId={user.id}
+          onStart={() => setScreen('recording')}
+        />
       )
     case 'recording':
       return (
