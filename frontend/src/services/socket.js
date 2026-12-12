@@ -13,7 +13,6 @@ export function buildFrame(pcmBuffer, timestampMs) {
 export async function connect({ code, userId, userName, onOpen, onClose, onError, onMessage }) {
   disconnect()
   const addr = await getServerAddress()
-  // IP hoặc localhost -> ws://, tên miền (vd .ts.net) -> wss://
   const secure = !/^(localhost|\d+\.\d+\.\d+\.\d+)(:\d+)?$/.test(addr)
   const proto = secure ? 'wss' : 'ws'
   const url =
@@ -21,21 +20,28 @@ export async function connect({ code, userId, userName, onOpen, onClose, onError
     `?user_id=${encodeURIComponent(userId)}&user_name=${encodeURIComponent(userName)}`
   console.log('[WS] connecting to', url)
 
-  ws = new WebSocket(url)
-  ws.binaryType = 'arraybuffer'
-  ws.onopen = () => {
+  const sock = new WebSocket(url)
+  ws = sock
+  sock.binaryType = 'arraybuffer'
+  sock.onopen = () => {
+    if (ws !== sock) return
     console.log('[WS] open')
     onOpen?.()
   }
-  ws.onclose = (e) => {
+  sock.onclose = (e) => {
     console.log('[WS] closed', e.code, e.reason)
+    if (ws !== sock) return // kết nối cũ đã bị thay thế, bỏ qua
     onClose?.(e)
   }
-  ws.onerror = () => {
+  sock.onerror = () => {
+    if (ws !== sock) return
     console.log('[WS] error')
     onError?.('Không kết nối được server')
   }
-  ws.onmessage = (e) => onMessage?.(e.data)
+  sock.onmessage = (e) => {
+    if (ws !== sock) return
+    onMessage?.(e.data)
+  }
 }
 
 export function sendAudio(pcmBuffer) {
