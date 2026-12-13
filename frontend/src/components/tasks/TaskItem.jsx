@@ -18,7 +18,21 @@ const linkButton = 'min-h-8 text-sm'
  * task.review: "pending" | "approved" | "skipped"  (local, see TaskList)
  * task.status: "draft" | "confirmed" | "synced"    (from the API)
  */
-export default function TaskItem({ task, isEditing, onApprove, onSkip, onUndo, onEdit, onSave, onCancel, meetingTimeIso, validationError }) {
+export default function TaskItem({
+  task,
+  participants = [],
+  sourceEntries = [],
+  onJumpToTranscript,
+  isEditing,
+  onApprove,
+  onSkip,
+  onUndo,
+  onEdit,
+  onSave,
+  onCancel,
+  meetingTimeIso,
+  validationError,
+}) {
   const isSynced = task.status === 'synced'
   const isSkipped = task.review === 'skipped'
   const dueText = formatDueDate(task.due_date_iso)
@@ -48,7 +62,15 @@ export default function TaskItem({ task, isEditing, onApprove, onSkip, onUndo, o
           </div>
         )}
  
-        {!isSkipped && isEditing && (<TaskEditForm task={task} onSave={onSave} onCancel={onCancel} meetingTimeIso={meetingTimeIso} /> )}
+        {!isSkipped && isEditing && (
+          <TaskEditForm
+            task={task}
+            participants={participants}
+            onSave={onSave}
+            onCancel={onCancel}
+            meetingTimeIso={meetingTimeIso}
+          />
+        )}
  
         {!isSkipped && !isEditing && (
           <>
@@ -67,7 +89,30 @@ export default function TaskItem({ task, isEditing, onApprove, onSkip, onUndo, o
                 </>
               )}
               <span className="text-muted">· {PRIORITY_LABELS[task.priority] ?? task.priority}</span>
+              {task.confidence === 'low' && (
+                <span className="text-warn">· AI chưa chắc chắn</span>
+              )}
             </div>
+
+            {sourceEntries.length > 0 && (
+              <div className="space-y-1 border-l-2 border-line pl-2.5 text-xs text-muted">
+                {sourceEntries.map((entry) => (
+                  <p key={entry.id} className="leading-snug">
+                    <span className="font-medium text-ink">{entry.user_name}:</span>{' '}
+                    “{entry.text}”{' '}
+                    {onJumpToTranscript && (
+                      <button
+                        type="button"
+                        onClick={() => onJumpToTranscript(entry.id)}
+                        className="text-accent underline underline-offset-2"
+                      >
+                        Xem lời thoại
+                      </button>
+                    )}
+                  </p>
+                ))}
+              </div>
+            )}
  
             {isEdited(task) && <span className="text-[13px] text-muted">Bạn đã sửa việc này.</span>}
  

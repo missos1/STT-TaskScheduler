@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { updateTaskApi } from '../../services/summaryApi'
 import SendTasksBar from './SendTasksBar'
 import TaskItem from './TaskItem'
 import { DEADLINE_ERROR_MESSAGE, isDueDateBeforeMeeting } from './taskFormat'
@@ -20,10 +21,19 @@ function toLocalTask(task) {
  * Review list for the draft tasks returned by GET /summary.
  * Props: sessionId, initialTasks (TaskItem[] from the API)
  */
-export default function TaskList({ sessionId, initialTasks, meetingTimeIso }) {
+export default function TaskList({
+  sessionId,
+  initialTasks,
+  meetingTimeIso,
+  participants = [],
+  transcript = [],
+  onJumpToTranscript,
+}) {
   const [tasks, setTasks] = useState(() => initialTasks.map(toLocalTask))
   const [editingId, setEditingId] = useState(null)
   const [validationErrors, setValidationErrors] = useState({})
+
+  const transcriptById = new Map(transcript.map((entry) => [entry.id, entry]))
  
   // Merge `changes` into the task with this id.
   function updateTask(id, changes) {
@@ -42,16 +52,35 @@ export default function TaskList({ sessionId, initialTasks, meetingTimeIso }) {
   return true
 }
 
+function persistTask(id, fields) {
+  updateTaskApi(sessionId, id, fields).catch((err) => {
+    setValidationErrors((current) => ({
+      ...current,
+      [id]: err?.message || 'Không lưu được thay đổi lên máy chủ.',
+    }))
+  })
+}
+
 function handleApprove(id) {
   const task = tasks.find((item) => item.id === id)
   if (!task || !validateDeadline(id, task.due_date_iso)) return
-  updateTask(id, { review: 'approved' })
+  updateTask(id, { review: 'approved', status: 'confirmed' })
+  persistTask(id, { status: 'confirmed' })
 }
 
 function handleSave(id, fields) {
   if (!validateDeadline(id, fields.due_date_iso)) return
-  updateTask(id, { ...fields, review: 'approved' })
+  updateTask(id, { ...fields, review: 'approved', status: 'confirmed' })
   setEditingId(null)
+  persistTask(id, { ...fields, status: 'confirmed' })
+}
+
+function handleUndo(id) {
+  const task = tasks.find((item) => item.id === id)
+  updateTask(id, { review: 'pending', status: 'draft' })
+  if (task?.status === 'confirmed') {
+    persistTask(id, { status: 'draft' })
+  }
 }
  
   // Mark tasks as synced using the per-target results from the server.
@@ -78,24 +107,33 @@ function handleSave(id, fields) {
       </p>
  
       <ul className="border-t border-line">
-        {tasks.map((task) => (
-          <TaskItem
-            meetingTimeIso={meetingTimeIso}
-            validationError={validationErrors[task.id]}
-            key={task.id}
-            task={task}
-            isEditing={editingId === task.id}
-            onApprove={() => handleApprove(task.id)}
-            onSkip={() => {
-              setValidationErrors((current) => ({ ...current, [task.id]: null }))
-              updateTask(task.id, { review: 'skipped' })
-            }}
-            onUndo={() => updateTask(task.id, { review: 'pending' })}
-            onEdit={() => setEditingId(task.id)}
-            onSave={(fields) => handleSave(task.id, fields)}
-            onCancel={() => setEditingId(null)}
-          />
-        ))}
+        {tasks.map((task) => {
+          const sourceEntries = (task.source_transcript_ids || [])
+            .map((id) => transcriptById.get(id))
+            .filter(Boolean)
+
+          return (
+            <TaskItem
+              meetingTimeIso={meetingTimeIso}
+              participants={participants}
+              validationError={validationErrors[task.id]}
+              key={task.id}
+              task={task}
+              sourceEntries={sourceEntries}
+              onJumpToTranscript={onJumpToTranscript}
+              isEditing={editingId === task.id}
+              onApprove={() => handleApprove(task.id)}
+              onSkip={() => {
+                setValidationErrors((current) => ({ ...current, [task.id]: null }))
+                updateTask(task.id, { review: 'skipped' })
+              }}
+              onUndo={() => handleUndo(task.id)}
+              onEdit={() => setEditingId(task.id)}
+              onSave={(fields) => handleSave(task.id, fields)}
+              onCancel={() => setEditingId(null)}
+            />
+          )
+        })}
       </ul>
       
       <SendTasksBar

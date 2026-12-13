@@ -39,11 +39,21 @@ function formatEntryTime(timestampMs, meetingTimeIso) {
 export default function MeetingResultPanel({ sessionId, onBack }) {
   const { data, error, retry } = useSummary(sessionId)
   const [tab, setTab] = useState('summary')
+  const [highlightedTranscriptId, setHighlightedTranscriptId] = useState(null)
   const [transcriptState, setTranscriptState] = useState({
     sessionId: null,
     items: [],
     error: '',
   })
+
+  function handleJumpToTranscript(entryId) {
+    setTab('transcript')
+    setHighlightedTranscriptId(entryId)
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`transcript-${entryId}`)
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  }
 
   const isReady = data?.status === 'ready' && !error
   const transcriptLoading = isReady && transcriptState.sessionId !== sessionId
@@ -128,6 +138,9 @@ export default function MeetingResultPanel({ sessionId, onBack }) {
               sessionId={sessionId}
               initialTasks={data.tasks}
               meetingTimeIso={data.meeting_time_iso}
+              participants={data.participants || []}
+              transcript={transcript}
+              onJumpToTranscript={handleJumpToTranscript}
             />
           </div>
           <div hidden={tab !== 'transcript'} className="py-4">
@@ -138,16 +151,25 @@ export default function MeetingResultPanel({ sessionId, onBack }) {
             )}
             {!transcriptLoading && transcript.length > 0 && (
               <ul className="space-y-3">
-                {transcript.map((entry) => (
-                  <li key={entry.id} className="border-b border-line pb-2.5 last:border-b-0">
-                    <p className="text-xs text-muted">
-                      <span className="font-semibold text-ink">{entry.user_name}</span>
-                      {' · '}
-                      {formatEntryTime(entry.timestamp_ms, data.meeting_time_iso)}
-                    </p>
-                    <p className="mt-0.5 text-sm leading-relaxed text-ink">{entry.text}</p>
-                  </li>
-                ))}
+                {transcript.map((entry) => {
+                  const isHighlighted = highlightedTranscriptId === entry.id
+                  return (
+                    <li
+                      key={entry.id}
+                      id={`transcript-${entry.id}`}
+                      className={`border-b border-line pb-2.5 last:border-b-0 ${
+                        isHighlighted ? '-mx-2 rounded-md bg-accent/10 px-2 pt-1.5' : ''
+                      }`}
+                    >
+                      <p className="text-xs text-muted">
+                        <span className="font-semibold text-ink">{entry.user_name}</span>
+                        {' · '}
+                        {formatEntryTime(entry.timestamp_ms, data.meeting_time_iso)}
+                      </p>
+                      <p className="mt-0.5 text-sm leading-relaxed text-ink">{entry.text}</p>
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </div>
