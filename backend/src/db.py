@@ -293,6 +293,17 @@ def get_session(session_id: str) -> Optional[MeetingSession]:
         return db.get(MeetingSession, session_id)
 
 
+def get_sessions_by_status(status: str) -> list[MeetingSession]:
+    """Tra ve tat ca cac phien dang o mot trang thai cu the (vd: processing)."""
+    query = (
+        select(MeetingSession)
+        .where(MeetingSession.status == status)
+        .order_by(MeetingSession.created_at)
+    )
+    with Session(engine) as db:
+        return db.exec(query).all()
+
+
 def get_latest_session_by_code(meet_code: str) -> Optional[MeetingSession]:
     """Phien moi nhat cua mot ma Meet, bat ke trang thai.
 

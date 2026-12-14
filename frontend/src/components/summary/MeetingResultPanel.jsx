@@ -20,13 +20,8 @@ function formatMeetingTime(iso) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}, ${pad(date.getDate())}/${pad(date.getMonth() + 1)}`
 }
 
-function formatEntryTime(timestampMs, meetingTimeIso) {
+function formatEntryTime(timestampMs) {
   if (typeof timestampMs !== 'number' || Number.isNaN(timestampMs)) return ''
-  const baseMs = meetingTimeIso ? new Date(meetingTimeIso).getTime() : NaN
-  if (!Number.isNaN(baseMs) && timestampMs >= baseMs) {
-    const secs = Math.floor((timestampMs - baseMs) / 1000)
-    return `${pad(Math.floor(secs / 60))}:${pad(secs % 60)}`
-  }
   const d = new Date(timestampMs)
   if (Number.isNaN(d.getTime())) return ''
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
@@ -164,7 +159,7 @@ export default function MeetingResultPanel({ sessionId, onBack }) {
                       <p className="text-xs text-muted">
                         <span className="font-semibold text-ink">{entry.user_name}</span>
                         {' · '}
-                        {formatEntryTime(entry.timestamp_ms, data.meeting_time_iso)}
+                        {formatEntryTime(entry.timestamp_ms)}
                       </p>
                       <p className="mt-0.5 text-sm leading-relaxed text-ink">{entry.text}</p>
                     </li>

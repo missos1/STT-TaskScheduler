@@ -877,4 +877,8 @@ async def on_startup() -> None:
     db.init_db()
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     _spawn(_transcribe_worker())
+    pending = db.get_sessions_by_status(STATUS_PROCESSING)
+    for session in pending:
+        log.info("Khôi phục pipeline cho phiên đang processing: %s", session.session_id)
+        _spawn(asyncio.to_thread(_run_pipeline, session.session_id))
     log.info("DB sẵn sàng, audio lưu tại %s", AUDIO_DIR)
