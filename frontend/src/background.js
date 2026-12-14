@@ -1,3 +1,5 @@
+import { closeRoom } from './services/rooms'
+
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
 
 const STORAGE_KEY = 'activeMeeting'
@@ -102,6 +104,25 @@ chrome.windows.onRemoved.addListener(async (windowId) => {
   if (existing && existing.windowId === windowId) {
     await writeStoredMeeting(null)
   }
+})
+
+// Người dùng đóng tab Google Meet: host đóng phòng để tạo biên bản, rồi tắt popup.
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const meeting = await readStoredMeeting()
+  if (!meeting || meeting.meetingTabId == null || meeting.meetingTabId !== tabId) return
+
+  if (meeting.isHost && meeting.hostToken) {
+    try {
+      await closeRoom(meeting.sessionId, {
+        hostUserId: meeting.userId,
+        hostToken: meeting.hostToken,
+      })
+    } catch (e) {
+      console.warn('[meeting] closeRoom khi tab Meet bị đóng thất bại', e)
+    }
+  }
+
+  await closeMeetingPopup()
 })
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
