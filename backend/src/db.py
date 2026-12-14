@@ -51,10 +51,13 @@ class TaskEntry(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     session_id: str = Field(foreign_key="meetingsession.session_id", index=True)
     task_description: str
+    source_transcript_ids_json: str = Field(default="[]")  # vd: "[12, 13]"
     assignee: Optional[str] = None
+    assignee_user_id: Optional[str] = None
     due_date_iso: Optional[str] = None
     priority: str = Field(default="medium")  # "low" | "medium" | "high"
     status: str = Field(default="draft")     # "draft" | "confirmed" | "synced"
+    confidence: str = Field(default="medium")  # "low" | "medium" | "high"
 
 class SessionParticipant(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -178,6 +181,53 @@ def get_transcript(session_id: str) -> list[TranscriptEntry]:
         return db.exec(query).all()
 
 
+def _match_assignee_user_id(
+    participants: list[tuple[SessionParticipant, Optional[User]]],
+    assignee: Optional[str],
+) -> Optional[str]:
+    """Khớp tên người phụ trách với 1 thành viên trong phòng họp (nếu khớp duy nhất)."""
+    needle = (assignee or "").strip().casefold()
+    if not needle:
+        return None
+
+    for participant, user in participants:
+        candidates = [
+            (user.user_name if user else None),
+            (user.email if user else None),
+            participant.user_id,
+        ]
+        if any((c or "").strip().casefold() == needle for c in candidates):
+            return participant.user_id
+
+    token_matches: list[str] = []
+    for participant, user in participants:
+        full_name = (user.user_name if user else "") or ""
+        tokens = [t.casefold() for t in full_name.split()]
+        if needle in tokens or needle in full_name.casefold():
+            token_matches.append(participant.user_id)
+
+    if len(token_matches) == 1:
+        return token_matches[0]
+    return None
+
+
+def resolve_assignee_user_id(session_id: str, assignee: Optional[str]) -> Optional[str]:
+    """Tra user_id của người phụ trách dựa trên danh sách thành viên trong phiên."""
+    return _match_assignee_user_id(get_participants(session_id), assignee)
+
+
+def get_assignee_email(session_id: str, task: TaskEntry) -> Optional[str]:
+    """Lấy email Google của người phụ trách để mời vào sự kiện Google Calendar."""
+    user_id = getattr(task, "assignee_user_id", None)
+    if not user_id and task.assignee:
+        user_id = resolve_assignee_user_id(session_id, task.assignee)
+    if not user_id:
+        return None
+    user = get_user(user_id)
+    email = (user.email if user else "") or ""
+    return email.strip() or None
+
+
 def save_summary_and_tasks(
     session_id: str,
     summary: str,
@@ -185,6 +235,8 @@ def save_summary_and_tasks(
     tasks: list[dict],
 ) -> None:
     """Save LLM output (summary, decisions, and draft tasks) for a session."""
+    participants = get_participants(session_id)
+
     with Session(engine) as db:
         session = db.get(MeetingSession, session_id)
         if not session:
@@ -194,13 +246,33 @@ def save_summary_and_tasks(
         session.decisions_json = json.dumps(decisions, ensure_ascii=False)
         session.status = STATUS_READY
         
+        valid_transcript_ids = set(
+            db.exec(
+                select(TranscriptEntry.id).where(TranscriptEntry.session_id == session_id)
+            ).all()
+        )
+
         for task in tasks:
+            raw_ids = task.get("source_transcript_ids") or []
+            clean_ids: list[int] = []
+            for tid in raw_ids:
+                if isinstance(tid, int) and tid in valid_transcript_ids and tid not in clean_ids:
+                    clean_ids.append(tid)
+
+            assignee = task.get("assignee")
+            assignee_user_id = task.get("assignee_user_id") or _match_assignee_user_id(
+                participants, assignee
+            )
+
             db.add(TaskEntry(
                 session_id=session_id,
                 task_description=task["task_description"],
-                assignee=task["assignee"],
+                source_transcript_ids_json=json.dumps(clean_ids),
+                assignee=assignee,
+                assignee_user_id=assignee_user_id,
                 due_date_iso=task.get("due_date_iso"),
                 priority=task.get("priority", "medium"),
+                confidence=task.get("confidence", "medium"),
             ))
         
         db.commit()
@@ -219,6 +291,17 @@ def get_tasks(session_id: str) -> list[TaskEntry]:
 def get_session(session_id: str) -> Optional[MeetingSession]:
     with Session(engine) as db:
         return db.get(MeetingSession, session_id)
+
+
+def get_sessions_by_status(status: str) -> list[MeetingSession]:
+    """Tra ve tat ca cac phien dang o mot trang thai cu the (vd: processing)."""
+    query = (
+        select(MeetingSession)
+        .where(MeetingSession.status == status)
+        .order_by(MeetingSession.created_at)
+    )
+    with Session(engine) as db:
+        return db.exec(query).all()
 
 
 def get_latest_session_by_code(meet_code: str) -> Optional[MeetingSession]:

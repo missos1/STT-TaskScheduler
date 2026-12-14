@@ -36,7 +36,7 @@ export default function WaitingRoom({
       <h2 className="mt-6 font-semibold">Đang ở đây</h2>
       <ul className="mt-2 divide-y divide-stone-200 border-y border-stone-200">
         {people.map((p) => (
-          <li key={p.name} className={`flex justify-between py-3 ${p.here ? '' : 'text-stone-400'}`}>
+          <li key={p.id || p.name} className={`flex justify-between py-3 ${p.here ? '' : 'text-stone-400'}`}>
             <span>{p.name}</span>
             <span className="text-stone-500">{p.note}</span>
           </li>
@@ -49,12 +49,14 @@ export default function WaitingRoom({
       </p>
 
       <div className="mt-auto flex items-center justify-between pt-6">
-        <button onClick={onLeave} className="text-red-700">
+        <button type="button" onClick={onLeave} className="text-red-700">
           Rời cuộc họp
         </button>
-        <button onClick={onDemoStart} className="text-sm text-stone-500 underline">
-          Demo: khi {hostName} bấm bắt đầu →
-        </button>
+        {onDemoStart && (
+          <button type="button" onClick={onDemoStart} className="text-sm text-stone-500 underline">
+            Demo: khi {hostName} bấm bắt đầu →
+          </button>
+        )}
       </div>
     </div>
   )

@@ -37,6 +37,16 @@ export async function getAccessToken(interactive = true) {
   return token
 }
 
+export async function refreshAccessToken(oldToken) {
+  if (!hasChromeIdentity) {
+    throw new Error('Google Sign-In chỉ chạy được trong Chrome Extension')
+  }
+  if (oldToken) {
+    await chrome.identity.removeCachedAuthToken({ token: oldToken }).catch(() => {})
+  }
+  return getAccessToken(true)
+}
+
 export async function signIn() {
   const token = await getAccessToken(true)
   const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {

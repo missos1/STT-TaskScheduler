@@ -53,9 +53,10 @@ export async function getTranscript(sessionId) {
  * POST /api/rooms/{session_id}/tasks/confirm
  * tasks:   [{ id, task_description, assignee, due_date_iso, priority }]
  * targets: ["google_calendar", "notion", ...]
- * Returns { session_id, synced_count, results: [{ task_id, target, status }] }
+ * options: { googleAccessToken? }
+ * Returns { session_id, confirmed_count, synced_count, results: [{ task_id, target, status, event_link?, error? }] }
  */
-export async function confirmTasks(sessionId, tasks, targets) {
+export async function confirmTasks(sessionId, tasks, targets, { googleAccessToken } = {}) {
   if (USE_MOCK) {
     await wait(600)
     const results = tasks.flatMap((task) =>
@@ -63,8 +64,30 @@ export async function confirmTasks(sessionId, tasks, targets) {
     )
     return { session_id: sessionId, synced_count: tasks.length, results }
   }
+  const body = { targets, tasks }
+  if (googleAccessToken) {
+    body.google_access_token = googleAccessToken
+  }
   return request(`/api/rooms/${encodeURIComponent(sessionId)}/tasks/confirm`, {
     method: 'POST',
-    body: JSON.stringify({ targets, tasks }),
+    body: JSON.stringify(body),
   })
+}
+
+/**
+ * PATCH /api/rooms/{session_id}/tasks/{task_id}
+ * Persist task edits or status changes immediately to the backend DB.
+ */
+export async function updateTaskApi(sessionId, taskId, fields) {
+  if (USE_MOCK) {
+    await wait(150)
+    return { id: taskId, ...fields }
+  }
+  return request(
+    `/api/rooms/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(taskId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(fields),
+    },
+  )
 }

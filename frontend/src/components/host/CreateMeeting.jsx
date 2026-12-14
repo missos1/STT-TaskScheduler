@@ -2,11 +2,8 @@ import { useState } from 'react'
 import useMic from '../../hooks/useMic'
 import { createRoom } from '../../services/rooms'
 
-const GROUPS = ['Đồ án HCI · 4 người', 'Nhóm khác']
-
 export default function CreateMeeting({ hostName = 'Hoàng', hostUserId, onBack, onOpenRoom }) {
-  const [title, setTitle] = useState('Họp đồ án – Sprint 2')
-  const [group, setGroup] = useState(GROUPS[0])
+  const [title, setTitle] = useState('')
   const [needApproval, setNeedApproval] = useState(true)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -45,19 +42,9 @@ export default function CreateMeeting({ hostName = 'Hoàng', hostUserId, onBack,
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        className="mt-1 rounded-lg border border-stone-300 bg-white px-4 py-3"
+        placeholder="Tên cuộc họp"
+        className="mt-1 rounded-lg border border-stone-300 bg-white px-4 py-3 placeholder:text-stone-400 focus:placeholder:text-transparent"
       />
-
-      <label className="mt-4 text-sm text-stone-500">Nhóm</label>
-      <select
-        value={group}
-        onChange={(e) => setGroup(e.target.value)}
-        className="mt-1 rounded-lg border border-stone-300 bg-white px-4 py-3"
-      >
-        {GROUPS.map((g) => (
-          <option key={g}>{g}</option>
-        ))}
-      </select>
 
       <label className="mt-4 flex items-center gap-3">
         <input

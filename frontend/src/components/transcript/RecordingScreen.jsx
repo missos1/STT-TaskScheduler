@@ -13,7 +13,12 @@ const MOCK_LINES = [
 // Đặt true để dùng lời thoại giả (khi chưa có server)
 const USE_MOCK_LINES = false
 
-const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+const pad = (n) => String(n).padStart(2, '0')
+const fmt = (s) => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`
+const fmtClock = (timestampMs) => {
+  const d = new Date(typeof timestampMs === 'number' && !Number.isNaN(timestampMs) ? timestampMs : Date.now())
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
 
 export default function RecordingScreen({
   title = 'Họp đồ án – Sprint 2',
@@ -22,15 +27,21 @@ export default function RecordingScreen({
   code = '2ad80937-112f-48a5-9b07-0938f74c9f68',
   userId = '',
   userName = 'Hoàng',
+  managedSocket = false,
+  externalWsState,
+  externalLines,
   onStop,
   onLeave,
 }) {
   const [seconds, setSeconds] = useState(0)
-  const [lines, setLines] = useState([])
+  const [internalLines, setInternalLines] = useState([])
   const [bytes, setBytes] = useState(0)
-  const [wsState, setWsState] = useState('đang kết nối')
+  const [internalWsState, setInternalWsState] = useState('đang kết nối')
   const endRef = useRef(null)
   const startRef = useRef(Date.now())
+
+  const lines = managedSocket ? externalLines || [] : internalLines
+  const wsState = managedSocket ? externalWsState || 'đã kết nối' : internalWsState
 
   const { recording, error, start, stop } = useRecorder({
     deviceId,
@@ -42,38 +53,40 @@ export default function RecordingScreen({
 
   // Kết nối server và bật thu khi vào màn; dọn dẹp khi rời màn
   useEffect(() => {
-    connect({
-      code,
-      userId,
-      userName,
-      onOpen: () => setWsState('đã kết nối'),
-      onClose: () => setWsState('mất kết nối'),
-      onError: (m) => setWsState(m),
-      onMessage: (data) => {
-        if (typeof data !== 'string') return
-        try {
-          const m = JSON.parse(data)
-          console.log('[WS msg]', m)
-          if (m.type === 'transcript') {
-            setLines((prev) => [
-              ...prev.filter((l) => l.id !== m.id),
-              {
-                id: m.id,
-                speaker: m.user_name,
-                text: m.text,
-                time: fmt(Math.max(0, Math.floor((Date.now() - startRef.current) / 1000))),
-              },
-            ])
+    if (!managedSocket) {
+      connect({
+        code,
+        userId,
+        userName,
+        onOpen: () => setInternalWsState('đã kết nối'),
+        onClose: () => setInternalWsState('mất kết nối'),
+        onError: (m) => setInternalWsState(m),
+        onMessage: (data) => {
+          if (typeof data !== 'string') return
+          try {
+            const m = JSON.parse(data)
+            console.log('[WS msg]', m)
+            if (m.type === 'transcript') {
+              setInternalLines((prev) => [
+                ...prev.filter((l) => l.id !== m.id),
+                {
+                  id: m.id,
+                  speaker: m.user_name,
+                  text: m.text,
+                  time: fmtClock(m.timestamp_ms),
+                },
+              ])
+            }
+          } catch {
+            /* bỏ qua tin không phải JSON */
           }
-        } catch {
-          /* bỏ qua tin không phải JSON */
-        }
-      },
-    })
+        },
+      })
+    }
     start()
     return () => {
       stop()
-      disconnect()
+      if (!managedSocket) disconnect()
     }
   }, []) // eslint-disable-line
 
@@ -83,15 +96,15 @@ export default function RecordingScreen({
   }, [])
 
   useEffect(() => {
-    if (!USE_MOCK_LINES) return
+    if (!USE_MOCK_LINES || managedSocket) return
     let i = 0
     const t = setInterval(() => {
       if (i >= MOCK_LINES.length) return clearInterval(t)
-      setLines((prev) => [...prev, MOCK_LINES[i]])
+      setInternalLines((prev) => [...prev, MOCK_LINES[i]])
       i += 1
     }, 3000)
     return () => clearInterval(t)
-  }, [])
+  }, []) // eslint-disable-line
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })

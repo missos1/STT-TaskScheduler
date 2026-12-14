@@ -25,7 +25,7 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import db, pipeline, streaming
+from . import calendar_sync, db, pipeline, streaming
 from .config import (
     AUDIO_DIR,
     OPEN_STATUSES,
@@ -36,6 +36,7 @@ from .config import (
     STATUS_RECORDING,
     STATUS_WAITING,
     TASK_STATUS_CONFIRMED,
+    TASK_STATUS_SYNCED,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -201,13 +202,24 @@ class TaskPayload(BaseModel):
     id: str
     task_description: Optional[str] = None
     assignee: Optional[str] = None
+    assignee_user_id: Optional[str] = None
     due_date_iso: Optional[str] = None
     priority: Optional[str] = None
+
+
+class UpdateTaskRequest(BaseModel):
+    task_description: Optional[str] = None
+    assignee: Optional[str] = None
+    assignee_user_id: Optional[str] = None
+    due_date_iso: Optional[str] = None
+    priority: Optional[str] = None
+    status: Optional[str] = None
 
 
 class ConfirmTasksRequest(BaseModel):
     targets: list[str] = []
     tasks: list[TaskPayload]
+    google_access_token: Optional[str] = None
 
 
 # ------------------------------------------------------------------ helpers
@@ -226,14 +238,23 @@ def _task_id_to_int(task_id: str) -> int:
 
 
 def _serialize_task(task) -> dict:
+    try:
+        raw_source_ids = json.loads(getattr(task, "source_transcript_ids_json", "[]") or "[]")
+    except (TypeError, ValueError):
+        raw_source_ids = []
+    source_ids = [f"seg_{tid:03d}" for tid in raw_source_ids if isinstance(tid, int)]
+
     return {
         # Hop dong dung id dang chuoi "task_01"; DB dung khoa so nguyen.
         "id": f"task_{task.id:02d}",
         "task_description": task.task_description,
         "assignee": task.assignee,
+        "assignee_user_id": getattr(task, "assignee_user_id", None),
         "due_date_iso": task.due_date_iso,
         "priority": task.priority,
         "status": task.status,
+        "confidence": getattr(task, "confidence", "medium") or "medium",
+        "source_transcript_ids": source_ids,
     }
 
 
@@ -546,6 +567,14 @@ def get_summary(session_id: str):
         "summary": session.summary or "",
         "decisions": _load_decisions(session.decisions_json),
         "tasks": [_serialize_task(task) for task in db.get_tasks(session.session_id)],
+        "participants": [
+            {
+                "user_id": p.user_id,
+                "user_name": (u.user_name if u else None) or p.user_id,
+                "email": (u.email if u else None),
+            }
+            for p, u in db.get_participants(session.session_id)
+        ],
     }
 
 
@@ -557,6 +586,42 @@ def _load_decisions(raw: str) -> list[str]:
         return []
 
 
+@app.patch("/api/rooms/{session_id}/tasks/{task_id}")
+def patch_task(session_id: str, task_id: str, payload: UpdateTaskRequest):
+    sid = (session_id or "").strip()
+    session = db.get_session(sid)
+    if session is None:
+        raise HTTPException(404, "Room not found")
+
+    tid = _task_id_to_int(task_id)
+    fields = payload.model_dump(exclude_unset=True)
+
+    if "task_description" in fields:
+        desc = (fields["task_description"] or "").strip()
+        if not desc:
+            raise HTTPException(400, "task_description cannot be empty")
+        fields["task_description"] = desc
+
+    if "priority" in fields:
+        if fields["priority"] not in ("low", "medium", "high"):
+            raise HTTPException(400, "Invalid priority")
+
+    if "status" in fields:
+        if fields["status"] not in ("draft", TASK_STATUS_CONFIRMED, TASK_STATUS_SYNCED):
+            raise HTTPException(400, "Invalid status")
+
+    if "assignee" in fields and "assignee_user_id" not in fields:
+        fields["assignee_user_id"] = db.resolve_assignee_user_id(
+            session.session_id, fields["assignee"]
+        )
+
+    updated = db.update_task(tid, session_id=session.session_id, **fields)
+    if updated is None:
+        raise HTTPException(404, "Task not found")
+
+    return _serialize_task(updated)
+
+
 @app.post("/api/rooms/{session_id}/tasks/confirm")
 def confirm_tasks(session_id: str, payload: ConfirmTasksRequest):
     sid = (session_id or "").strip()
@@ -566,15 +631,21 @@ def confirm_tasks(session_id: str, payload: ConfirmTasksRequest):
 
     results: list[dict] = []
     confirmed = 0
+    synced = 0
 
     for incoming in payload.tasks:
         task_id = _task_id_to_int(incoming.id)
         fields = incoming.model_dump(exclude_unset=True, exclude={"id"})
-        
+
         for required in ("task_description", "priority"):
             if fields.get(required) is None:
                 fields.pop(required, None)
-        
+
+        if "assignee" in fields and "assignee_user_id" not in fields:
+            fields["assignee_user_id"] = db.resolve_assignee_user_id(
+                session.session_id, fields["assignee"]
+            )
+
         updated = db.update_task(
             task_id,
             session_id=session.session_id,
@@ -590,14 +661,66 @@ def confirm_tasks(session_id: str, payload: ConfirmTasksRequest):
             results.append({"task_id": incoming.id, "target": None, "status": TASK_STATUS_CONFIRMED})
             continue
 
+        task_synced = False
         for target in payload.targets:
-            # Chua tich hop dich vu ngoai — bao ro la chua cau hinh thay vi
-            # tra ve "synced" gia tao.
-            results.append(
-                {"task_id": incoming.id, "target": target, "status": "not_configured"}
-            )
+            if target == "google_calendar":
+                token = (payload.google_access_token or "").strip()
+                if not token:
+                    results.append(
+                        {
+                            "task_id": incoming.id,
+                            "target": target,
+                            "status": "missing_token",
+                            "error": "Thiếu Google access token",
+                        }
+                    )
+                    continue
 
-    return {"session_id": session.session_id, "synced_count": confirmed, "results": results}
+                assignee_email = db.get_assignee_email(session.session_id, updated)
+                cal_res = calendar_sync.create_google_calendar_event(
+                    token,
+                    updated,
+                    session_title=session.title,
+                    assignee_email=assignee_email,
+                )
+                if cal_res["status"] == TASK_STATUS_SYNCED:
+                    task_synced = True
+                    results.append(
+                        {
+                            "task_id": incoming.id,
+                            "target": target,
+                            "status": TASK_STATUS_SYNCED,
+                            "event_id": cal_res.get("event_id"),
+                            "event_link": cal_res.get("event_link"),
+                            "invited_email": cal_res.get("invited_email"),
+                        }
+                    )
+                else:
+                    results.append(
+                        {
+                            "task_id": incoming.id,
+                            "target": target,
+                            "status": cal_res["status"],
+                            "error": cal_res.get("error"),
+                        }
+                    )
+            else:
+                # Chua tich hop dich vu ngoai — bao ro la chua cau hinh thay vi
+                # tra ve "synced" gia tao.
+                results.append(
+                    {"task_id": incoming.id, "target": target, "status": "not_configured"}
+                )
+
+        if task_synced:
+            db.update_task(task_id, session_id=session.session_id, status=TASK_STATUS_SYNCED)
+            synced += 1
+
+    return {
+        "session_id": session.session_id,
+        "confirmed_count": confirmed,
+        "synced_count": synced if payload.targets else confirmed,
+        "results": results,
+    }
 
 
 # ----------------------------------------------------------------- WebSocket
@@ -754,4 +877,8 @@ async def on_startup() -> None:
     db.init_db()
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     _spawn(_transcribe_worker())
+    pending = db.get_sessions_by_status(STATUS_PROCESSING)
+    for session in pending:
+        log.info("Khôi phục pipeline cho phiên đang processing: %s", session.session_id)
+        _spawn(asyncio.to_thread(_run_pipeline, session.session_id))
     log.info("DB sẵn sàng, audio lưu tại %s", AUDIO_DIR)
