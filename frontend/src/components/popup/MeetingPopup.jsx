@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { closeMeetingPopup, getActiveMeeting } from '../../services/popup'
+import { closeRoom, startRoom } from '../../services/rooms'
+import { sendLeave } from '../../services/socket'
+import RecordingScreen from '../transcript/RecordingScreen'
 
 export default function MeetingPopup() {
   const [meeting, setMeeting] = useState(null)
   const [loaded, setLoaded] = useState(false)
   const closingRef = useRef(false)
+  const startedRef = useRef(false)
 
   useEffect(() => {
     getActiveMeeting()
@@ -12,6 +16,16 @@ export default function MeetingPopup() {
       .finally(() => setLoaded(true))
   }, [])
 
+  // Host: chuyển phòng waiting -> recording (chỉ gọi 1 lần)
+  useEffect(() => {
+    if (!meeting?.isHost || startedRef.current) return
+    startedRef.current = true
+    startRoom(meeting.sessionId, { hostUserId: meeting.userId, hostToken: meeting.hostToken }).catch((e) =>
+      console.error('startRoom lỗi', e),
+    )
+  }, [meeting])
+
+  // Chặn tắt cửa sổ bằng nút X (phải bấm nút của app để đóng phòng đúng cách)
   useEffect(() => {
     if (!meeting) return undefined
     const onBeforeUnload = (e) => {
@@ -23,10 +37,26 @@ export default function MeetingPopup() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [meeting])
 
-  const handleClose = async () => {
+  const finish = async () => {
     closingRef.current = true
     await closeMeetingPopup()
     window.close()
+  }
+
+  // Host bấm Dừng: đóng phòng để server tạo biên bản
+  const handleStop = async () => {
+    try {
+      await closeRoom(meeting.sessionId, { hostUserId: meeting.userId, hostToken: meeting.hostToken })
+    } catch (e) {
+      console.error('closeRoom lỗi', e)
+    }
+    await finish()
+  }
+
+  // Thành viên bấm Rời
+  const handleLeave = async () => {
+    sendLeave()
+    await finish()
   }
 
   if (!loaded) {
@@ -53,29 +83,16 @@ export default function MeetingPopup() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-stone-50 p-6 text-stone-900">
-      <div className="flex items-center gap-2 text-xs font-medium text-emerald-700">
-        <span className="h-2 w-2 rounded-full bg-emerald-600" />
-        Cửa sổ cuộc họp đang mở
-      </div>
-
-      <h1 className="mt-2 text-xl font-bold">{meeting.title || 'Cuộc họp'}</h1>
-      <p className="mt-1 break-all text-xs text-stone-500">Mã phòng: {meeting.sessionId}</p>
-      <p className="mt-1 text-sm text-stone-600">
-        Vai trò: {meeting.isHost ? 'Chủ trì' : 'Thành viên'} · {meeting.displayName}
-      </p>
-
-      <div className="mt-6 rounded-lg border border-stone-200 bg-white p-4 text-sm text-stone-600">
-        Đang trong quá trình thu âm. Khi cuộc họp kết thúc, biên bản sẽ xuất hiện trong mục{' '}
-      </div>
-
-      <button
-        type="button"
-        onClick={handleClose}
-        className="mt-auto rounded-lg border border-red-300 bg-white py-2.5 text-sm font-semibold text-red-700"
-      >
-        Đóng cửa sổ cuộc họp
-      </button>
-    </div>
+    <RecordingScreen
+      title={meeting.title || 'Cuộc họp'}
+      isHost={meeting.isHost}
+      deviceId={meeting.deviceId}
+      code={meeting.sessionId}
+      userId={meeting.userId}
+      userName={meeting.displayName}
+      onStop={handleStop}
+      onLeave={handleLeave}
+      onRoomClosed={finish}
+    />
   )
 }
