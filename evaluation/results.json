@@ -1,0 +1,323 @@
+{
+  "dataset": "evaluation\\dataset.json",
+  "samples": [
+    {
+      "name": "01-giao-viec-ro-rang",
+      "transcript_source": "asr",
+      "wer": 0.014925373134328358,
+      "cer": 0.003194888178913738,
+      "wer_detail": {
+        "wer": 0.014925373134328358,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0,
+        "reference_words": 67
+      },
+      "precision": 0.6666666666666666,
+      "recall": 0.6666666666666666,
+      "f1": 0.6666666666666666,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 1.0
+      },
+      "predicted_tasks": 3,
+      "gold_tasks": 3,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "02-han-tuong-doi",
+      "transcript_source": "asr",
+      "wer": 0.05128205128205128,
+      "cer": 0.017241379310344827,
+      "wer_detail": {
+        "wer": 0.05128205128205128,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0,
+        "reference_words": 39
+      },
+      "precision": 0.6666666666666666,
+      "recall": 0.6666666666666666,
+      "f1": 0.6666666666666666,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 1.0
+      },
+      "predicted_tasks": 3,
+      "gold_tasks": 3,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "03-khong-co-cong-viec",
+      "transcript_source": "asr",
+      "wer": 0.16666666666666666,
+      "cer": 0.08176100628930817,
+      "wer_detail": {
+        "wer": 0.16666666666666666,
+        "substitutions": 4,
+        "deletions": 0,
+        "insertions": 2,
+        "reference_words": 36
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "field_accuracy": {
+        "assignee": 0.0,
+        "due_date_iso": 0.0,
+        "priority": 0.0
+      },
+      "predicted_tasks": 0,
+      "gold_tasks": 0,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "04-mot-nguoi-mot-viec",
+      "transcript_source": "asr",
+      "wer": 0.0,
+      "cer": 0.0,
+      "wer_detail": {
+        "wer": 0.0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "reference_words": 16
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 1.0
+      },
+      "predicted_tasks": 1,
+      "gold_tasks": 1,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "05-nhieu-viec-nhieu-nguoi",
+      "transcript_source": "asr",
+      "wer": 0.09722222222222222,
+      "cer": 0.05649717514124294,
+      "wer_detail": {
+        "wer": 0.09722222222222222,
+        "substitutions": 4,
+        "deletions": 2,
+        "insertions": 1,
+        "reference_words": 72
+      },
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1": 0.75,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 1.0
+      },
+      "predicted_tasks": 4,
+      "gold_tasks": 4,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "06-ten-rieng-thuat-ngu",
+      "transcript_source": "asr",
+      "wer": 0.171875,
+      "cer": 0.10289389067524116,
+      "wer_detail": {
+        "wer": 0.171875,
+        "substitutions": 10,
+        "deletions": 0,
+        "insertions": 1,
+        "reference_words": 64
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 1.0
+      },
+      "predicted_tasks": 1,
+      "gold_tasks": 1,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "07-viec-khong-ro-nguoi",
+      "transcript_source": "asr",
+      "wer": 0.0,
+      "cer": 0.0,
+      "wer_detail": {
+        "wer": 0.0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "reference_words": 32
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 1.0
+      },
+      "predicted_tasks": 1,
+      "gold_tasks": 1,
+      "f1_on_reference": 0.0
+    },
+    {
+      "name": "08-han-mo-ho",
+      "transcript_source": "asr",
+      "wer": 0.038461538461538464,
+      "cer": 0.009009009009009009,
+      "wer_detail": {
+        "wer": 0.038461538461538464,
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0,
+        "reference_words": 26
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 0.5
+      },
+      "predicted_tasks": 2,
+      "gold_tasks": 2,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "09-hai-nguoi-noi-chong",
+      "transcript_source": "asr",
+      "wer": 0.03278688524590164,
+      "cer": 0.02158273381294964,
+      "wer_detail": {
+        "wer": 0.03278688524590164,
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 0,
+        "reference_words": 61
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 1.0
+      },
+      "predicted_tasks": 3,
+      "gold_tasks": 3,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "10-hop-dai-nhieu-chu-de",
+      "transcript_source": "asr",
+      "wer": 0.0425531914893617,
+      "cer": 0.02403846153846154,
+      "wer_detail": {
+        "wer": 0.0425531914893617,
+        "substitutions": 3,
+        "deletions": 1,
+        "insertions": 0,
+        "reference_words": 94
+      },
+      "precision": 0.6666666666666666,
+      "recall": 0.6666666666666666,
+      "f1": 0.6666666666666666,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 1.0
+      },
+      "predicted_tasks": 3,
+      "gold_tasks": 3,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "11-so-lieu-ngay-thang",
+      "transcript_source": "asr",
+      "wer": 0.0,
+      "cer": 0.0,
+      "wer_detail": {
+        "wer": 0.0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "reference_words": 39
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "field_accuracy": {
+        "assignee": 1.0,
+        "due_date_iso": 1.0,
+        "priority": 1.0
+      },
+      "predicted_tasks": 2,
+      "gold_tasks": 2,
+      "f1_on_reference": 1.0
+    },
+    {
+      "name": "12-chao-hoi-khong-viec",
+      "transcript_source": "asr",
+      "wer": 0.0,
+      "cer": 0.0,
+      "wer_detail": {
+        "wer": 0.0,
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "reference_words": 24
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "field_accuracy": {
+        "assignee": 0.0,
+        "due_date_iso": 0.0,
+        "priority": 0.0
+      },
+      "predicted_tasks": 0,
+      "gold_tasks": 0,
+      "f1_on_reference": 1.0
+    }
+  ],
+  "summary": {
+    "wer": {
+      "count": 12,
+      "mean": 0.05131441070850586,
+      "median": 0.035624211853720056,
+      "min": 0.0,
+      "max": 0.171875
+    },
+    "f1": {
+      "count": 12,
+      "mean": 0.8958333333333334,
+      "median": 1.0,
+      "min": 0.6666666666666666,
+      "max": 1.0
+    },
+    "precision": {
+      "count": 12,
+      "mean": 0.8958333333333334,
+      "median": 1.0,
+      "min": 0.6666666666666666,
+      "max": 1.0
+    },
+    "recall": {
+      "count": 12,
+      "mean": 0.8958333333333334,
+      "median": 1.0,
+      "min": 0.6666666666666666,
+      "max": 1.0
+    }
+  }
+}
