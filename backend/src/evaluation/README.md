@@ -13,6 +13,9 @@ python -m backend.src.evaluation --operational      # chỉ số HCI từ DB
 python -m backend.src.evaluation --json             # xuất JSON để vẽ biểu đồ
 ```
 
+Bộ dữ liệu 12 mẫu kèm kịch bản thu âm nằm ở thư mục `evaluation/` (gốc repo);
+xem `evaluation/README.md` để biết cách thu âm và chạy.
+
 ## Hai nhóm chỉ số
 
 ### 1. Kỹ thuật (mục 8.1) — từ bộ dữ liệu có nhãn

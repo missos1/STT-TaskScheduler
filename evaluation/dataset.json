@@ -1,0 +1,234 @@
+[
+  {
+    "name": "01-giao-viec-ro-rang",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Trong cuộc họp hôm nay, mình chốt ba việc. Minh sẽ hoàn thành giao diện đăng nhập trước ngày hai mươi lăm tháng mười hai. Đúng rồi. Trung phụ trách viết tài liệu hướng dẫn và nộp trước ngày ba mươi tháng mười hai. Còn việc kiểm thử thì giao cho Lan, cần xong trước ngày hai mươi bốn tháng mười hai, việc này gấp. Nhất trí.",
+    "gold_tasks": [
+      {
+        "task_description": "Hoàn thành giao diện đăng nhập",
+        "assignee": "Minh",
+        "due_date_iso": "2026-12-25",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Viết tài liệu hướng dẫn",
+        "assignee": "Trung",
+        "due_date_iso": "2026-12-30",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Kiểm thử",
+        "assignee": "Lan",
+        "due_date_iso": "2026-12-24",
+        "priority": "high"
+      }
+    ],
+    "audio": "audio/01_giao_viec_ro_rang.wav"
+  },
+  {
+    "name": "02-han-tuong-doi",
+    "meeting_time_iso": "2026-12-21T14:00:00+07:00",
+    "reference_transcript": "Chốt lại: Minh nộp báo cáo tiến độ trước thứ Sáu tuần này nhé. Đức sẽ sửa phần đăng nhập xong vào chiều mai. Còn phần tài liệu thì Trung làm, xong trước thứ Hai tuần sau. Được rồi.",
+    "gold_tasks": [
+      {
+        "task_description": "Nộp báo cáo tiến độ",
+        "assignee": "Minh",
+        "due_date_iso": "2026-12-25",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Sửa phần đăng nhập",
+        "assignee": "Đức",
+        "due_date_iso": "2026-12-22",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Làm phần tài liệu",
+        "assignee": "Trung",
+        "due_date_iso": "2026-12-28",
+        "priority": "medium"
+      }
+    ],
+    "audio": "audio/02_han_tuong_doi.wav"
+  },
+  {
+    "name": "03-khong-co-cong-viec",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Mình thấy tuần trước chạy thử ổn rồi. Ừ, tổng cộng có năm câu phụ đề, không bị lỗi gì. Vậy chốt dùng mô hình Gipformer cho bản demo. Nhất trí. Thôi mình kết thúc nhé.",
+    "gold_tasks": [],
+    "audio": "audio/03_khong_co_cong_viec.wav"
+  },
+  {
+    "name": "04-mot-nguoi-mot-viec",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Đức sẽ hoàn thiện trang kết quả trước ngày hai mươi sáu tháng mười hai. Hết.",
+    "gold_tasks": [
+      {
+        "task_description": "Hoàn thiện trang kết quả",
+        "assignee": "Đức",
+        "due_date_iso": "2026-12-26",
+        "priority": "medium"
+      }
+    ],
+    "audio": "audio/04_mot_nguoi_mot_viec.wav"
+  },
+  {
+    "name": "05-nhieu-viec-nhieu-nguoi",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Hôm nay chốt bốn việc. Phong làm phần ghi âm AudioWorklet trước ngày hai mươi ba tháng mười hai. Trung phụ trách tích hợp Google Calendar, xong trước ngày hai mươi bảy tháng mười hai. Minh cập nhật tài liệu API trước ngày hai mươi bốn tháng mười hai, ưu tiên cao nhé. Còn Lan thì chuẩn bị slide thuyết trình, xong trước ngày hai mươi tám tháng mười hai. Được rồi.",
+    "gold_tasks": [
+      {
+        "task_description": "Làm phần ghi âm AudioWorklet",
+        "assignee": "Phong",
+        "due_date_iso": "2026-12-23",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Tích hợp Google Calendar",
+        "assignee": "Trung",
+        "due_date_iso": "2026-12-27",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Cập nhật tài liệu API",
+        "assignee": "Minh",
+        "due_date_iso": "2026-12-24",
+        "priority": "high"
+      },
+      {
+        "task_description": "Chuẩn bị slide thuyết trình",
+        "assignee": "Lan",
+        "due_date_iso": "2026-12-28",
+        "priority": "medium"
+      }
+    ],
+    "audio": "audio/05_nhieu_viec_nhieu_nguoi.wav"
+  },
+  {
+    "name": "06-ten-rieng-thuat-ngu",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Tailscale đã thông chưa? Mình cần truy cập FastAPI ở địa chỉ một trăm chấm tám mươi chín chấm hai trăm mười chấm bốn mươi bốn, cổng tám nghìn. Thông rồi. Gipformer chạy trên GPU, còn phần sherpa-onnx thì mình cài trên máy chủ. Vậy Hà kiểm tra giúp WebSocket của sherpa-onnx trước ngày hai mươi ba tháng mười hai nhé. Ừ.",
+    "gold_tasks": [
+      {
+        "task_description": "Kiểm tra WebSocket của sherpa-onnx",
+        "assignee": "Hà",
+        "due_date_iso": "2026-12-23",
+        "priority": "medium"
+      }
+    ],
+    "audio": "audio/06_ten_rieng_thuat_ngu.wav"
+  },
+  {
+    "name": "07-viec-khong-ro-nguoi",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Có một việc phát sinh là cần dọn dẹp cơ sở dữ liệu cũ trước ngày ba mươi tháng mười hai. Việc đó chưa phân công cho ai, để sau nhé. Ừ.",
+    "gold_tasks": [
+      {
+        "task_description": "Dọn dẹp cơ sở dữ liệu cũ",
+        "assignee": null,
+        "due_date_iso": "2026-12-30",
+        "priority": "medium"
+      }
+    ],
+    "audio": "audio/07_viec_khong_ro_nguoi.wav"
+  },
+  {
+    "name": "08-han-mo-ho",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Đức sẽ làm phần thông báo đẩy sớm nhất có thể nhé. Thêm việc nữa là Phong bổ sung kịch bản kiểm thử, chưa cần gấp.",
+    "gold_tasks": [
+      {
+        "task_description": "Làm phần thông báo đẩy",
+        "assignee": "Đức",
+        "due_date_iso": null,
+        "priority": "medium"
+      },
+      {
+        "task_description": "Bổ sung kịch bản kiểm thử",
+        "assignee": "Phong",
+        "due_date_iso": null,
+        "priority": "low"
+      }
+    ],
+    "audio": "audio/08_han_mo_ho.wav"
+  },
+  {
+    "name": "09-hai-nguoi-noi-chong",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Vậy Phong sẽ làm xong phần ghi âm trước. Khoan đã, mình ghi lại là Phong làm phần ghi âm trước ngày hai mươi bốn tháng mười hai nhé. Được. Còn Trung thì viết tài liệu kiểm thử trước ngày hai mươi sáu tháng mười hai. Ừ, còn Lan cập nhật slide trước ngày hai mươi bảy tháng mười hai nữa.",
+    "gold_tasks": [
+      {
+        "task_description": "Làm phần ghi âm",
+        "assignee": "Phong",
+        "due_date_iso": "2026-12-24",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Viết tài liệu kiểm thử",
+        "assignee": "Trung",
+        "due_date_iso": "2026-12-26",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Cập nhật slide",
+        "assignee": "Lan",
+        "due_date_iso": "2026-12-27",
+        "priority": "medium"
+      }
+    ],
+    "audio": "audio/09_hai_nguoi_noi_chong.wav"
+  },
+  {
+    "name": "10-hop-dai-nhieu-chu-de",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Hôm nay có ba nội dung: tiến độ, lỗi mạng và kế hoạch demo. Tiến độ ổn, nhưng lỗi mất kết nối thì chưa xử lý xong. Mình chốt là dùng bản phần mềm hiện tại cho buổi demo. Vậy Trung cần sửa lỗi mất kết nối trước ngày hai mươi hai tháng mười hai, việc này gấp. Phong sẽ chuẩn bị dữ liệu mẫu trước ngày hai mươi ba tháng mười hai. Còn Hà tổng hợp biên bản thử nghiệm trước ngày hai mươi bốn tháng mười hai. Thống nhất nhé. Nhất trí.",
+    "gold_tasks": [
+      {
+        "task_description": "Sửa lỗi mất kết nối",
+        "assignee": "Trung",
+        "due_date_iso": "2026-12-22",
+        "priority": "high"
+      },
+      {
+        "task_description": "Chuẩn bị dữ liệu mẫu",
+        "assignee": "Phong",
+        "due_date_iso": "2026-12-23",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Tổng hợp biên bản thử nghiệm",
+        "assignee": "Hà",
+        "due_date_iso": "2026-12-24",
+        "priority": "medium"
+      }
+    ],
+    "audio": "audio/10_hop_dai_nhieu_chu_de.wav"
+  },
+  {
+    "name": "11-so-lieu-ngay-thang",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Báo cáo có mười hai trang, còn thiếu phần đánh giá. Vậy Hà bổ sung phần đánh giá trước ngày năm tháng một nhé. Còn Phong kiểm tra lại số liệu, xong trước ngày ba mươi tháng mười hai.",
+    "gold_tasks": [
+      {
+        "task_description": "Bổ sung phần đánh giá",
+        "assignee": "Hà",
+        "due_date_iso": "2027-01-05",
+        "priority": "medium"
+      },
+      {
+        "task_description": "Kiểm tra lại số liệu",
+        "assignee": "Phong",
+        "due_date_iso": "2026-12-30",
+        "priority": "medium"
+      }
+    ],
+    "audio": "audio/11_so_lieu_ngay_thang.wav"
+  },
+  {
+    "name": "12-chao-hoi-khong-viec",
+    "meeting_time_iso": "2026-12-21T09:00:00+07:00",
+    "reference_transcript": "Chào mọi người, hôm nay mình họp nhanh thôi. Ừ, chào Trung. Mình vào rồi đây. Cảm ơn mọi người, hẹn gặp lại sau.",
+    "gold_tasks": [],
+    "audio": "audio/12_chao_hoi_khong_viec.wav"
+  }
+]
