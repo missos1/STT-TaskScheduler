@@ -35,6 +35,14 @@ export async function updateActiveMeeting(patch) {
   return send({ type: 'UPDATE_ACTIVE_MEETING', patch })
 }
 
+export async function syncMeetState(tabId) {
+  return send({ type: 'SYNC_MEET_STATE', tabId })
+}
+
+export async function syncMeetMicState(tabId) {
+  return syncMeetState(tabId)
+}
+
 export function subscribeActiveMeeting(onChange) {
   if (!hasExtensionRuntime) return () => {}
 

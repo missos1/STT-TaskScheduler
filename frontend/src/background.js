@@ -1,9 +1,15 @@
 import { closeRoom } from './services/rooms'
+import { startMeetMicMonitor } from './content/meetMonitor'
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
 
 const STORAGE_KEY = 'activeMeeting'
 const POPUP_PATH = 'meeting-popup.html'
+const MEET_ROOM_URL_RE = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(\/|\?|#|$)/i
+
+function isMeetRoomUrl(url) {
+  return typeof url === 'string' && MEET_ROOM_URL_RE.test(url)
+}
 
 async function readStoredMeeting() {
   const res = await chrome.storage.session.get(STORAGE_KEY)
@@ -62,6 +68,9 @@ async function openMeetingPopup(payload) {
     title: payload.title || '',
     userId: payload.userId || '',
     meetingTabId: payload.meetingTabId ?? null,
+    meetMuted: typeof payload.meetMuted === 'boolean' ? payload.meetMuted : null,
+    meetInCall: typeof payload.meetInCall === 'boolean' ? payload.meetInCall : null,
+    meetWasInCall: Boolean(payload.meetWasInCall || payload.meetInCall === true),
   }
   await writeStoredMeeting(meeting)
   return { ok: true, alreadyOpen: false, meeting }
@@ -91,11 +100,98 @@ async function closeMeetingPopup() {
   return { ok: true }
 }
 
+async function applyMeetState(tabId, { muted, inCall, forceWasInCall = false }) {
+  const current = await readStoredMeeting()
+  if (!current || current.meetingTabId == null || current.meetingTabId !== tabId) {
+    return null
+  }
+  const nextMuted = muted === undefined ? current.meetMuted : typeof muted === 'boolean' ? muted : null
+  const nextInCall =
+    inCall === undefined ? current.meetInCall : typeof inCall === 'boolean' ? inCall : null
+  const nextWasInCall = Boolean(current.meetWasInCall || forceWasInCall || nextInCall === true)
+
+  if (
+    current.meetMuted !== nextMuted ||
+    current.meetInCall !== nextInCall ||
+    current.meetWasInCall !== nextWasInCall
+  ) {
+    const updated = {
+      ...current,
+      meetMuted: nextMuted,
+      meetInCall: nextInCall,
+      meetWasInCall: nextWasInCall,
+    }
+    await writeStoredMeeting(updated)
+    return updated
+  }
+  return current
+}
+
+async function syncMeetState(tabId) {
+  if (tabId == null) return { muted: null, inCall: null }
+
+  let muted = null
+  let inCall = null
+  try {
+    const res = await chrome.tabs.sendMessage(tabId, { type: 'GET_MEET_STATE' })
+    if (res) {
+      if (typeof res.muted === 'boolean') muted = res.muted
+      if (typeof res.inCall === 'boolean') inCall = res.inCall
+    }
+  } catch {
+    // Tab Meet mở từ trước khi nạp extension -> inject monitor dự phòng.
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: startMeetMicMonitor,
+      })
+      const val = results?.[0]?.result
+      if (val && typeof val === 'object') {
+        if (typeof val.muted === 'boolean') muted = val.muted
+        if (typeof val.inCall === 'boolean') inCall = val.inCall
+      } else if (typeof val === 'boolean') {
+        muted = val
+      }
+    } catch {
+      /* không đọc được tab (tab đã đóng hoặc không còn quyền) */
+    }
+  }
+
+  await applyMeetState(tabId, { muted, inCall })
+  return { muted, inCall }
+}
+
+async function handleMeetState(tabId, payload = {}) {
+  if (tabId == null) return { ok: true }
+  const updated = await applyMeetState(tabId, {
+    muted: payload.muted,
+    inCall: payload.inCall,
+  })
+  return {
+    ok: true,
+    muted: updated?.meetMuted ?? null,
+    inCall: updated?.meetInCall ?? null,
+  }
+}
+
 async function updateActiveMeeting(patch) {
   const existing = await getValidMeeting()
   if (!existing) return { ok: false, meeting: null }
   const updated = { ...existing, ...patch, windowId: existing.windowId }
   await writeStoredMeeting(updated)
+  if (patch?.meetingTabId != null) {
+    const state = await syncMeetState(patch.meetingTabId)
+    const latest = await readStoredMeeting()
+    return {
+      ok: true,
+      meeting: latest || {
+        ...updated,
+        meetMuted: state.muted,
+        meetInCall: state.inCall,
+        meetWasInCall: Boolean(updated.meetWasInCall || state.inCall === true),
+      },
+    }
+  }
   return { ok: true, meeting: updated }
 }
 
@@ -125,7 +221,23 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   await closeMeetingPopup()
 })
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+// Theo dõi chuyển trang trên tab Meet đang gắn (rời về trang chủ Meet hoặc mở web khác).
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  const meeting = await readStoredMeeting()
+  if (!meeting || meeting.meetingTabId == null || meeting.meetingTabId !== tabId) return
+
+  const url = changeInfo.url || tab?.url || ''
+  if (changeInfo.url && !isMeetRoomUrl(url)) {
+    await applyMeetState(tabId, { muted: null, inCall: false, forceWasInCall: true })
+    return
+  }
+
+  if (changeInfo.status === 'complete' && isMeetRoomUrl(url)) {
+    await syncMeetState(tabId)
+  }
+})
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type) return false
 
   let promise
@@ -144,6 +256,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       break
     case 'UPDATE_ACTIVE_MEETING':
       promise = updateActiveMeeting(message.patch || {})
+      break
+    case 'MEET_STATE':
+    case 'MEET_MIC_STATE':
+      promise = handleMeetState(sender?.tab?.id ?? null, {
+        muted: message.muted,
+        inCall: message.inCall,
+      })
+      break
+    case 'SYNC_MEET_STATE':
+    case 'SYNC_MEET_MIC_STATE':
+      promise = getValidMeeting().then(async (meeting) => {
+        const targetTabId = message.tabId ?? meeting?.meetingTabId ?? null
+        const state = await syncMeetState(targetTabId)
+        return { ok: true, muted: state.muted, inCall: state.inCall }
+      })
       break
     default:
       return false
