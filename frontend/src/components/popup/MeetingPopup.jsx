@@ -506,28 +506,30 @@ export default function MeetingPopup() {
   const participants = roomState?.participants || []
 
   const leaveBanner = showLeaveBanner ? (
-    <div className="fixed inset-x-3 top-3 z-50 rounded-xl border border-red-300 bg-red-50 p-3 text-stone-900 shadow-lg">
-      <p className="text-sm font-semibold text-red-900">Bạn đã rời cuộc gọi Google Meet</p>
-      <p className="mt-0.5 text-xs text-stone-600">
-        {meeting.isHost
-          ? `Phòng sẽ tự đóng và tạo biên bản sau ${leaveCountdown} giây.`
-          : `Bạn sẽ tự rời phòng sau ${leaveCountdown} giây.`}
-      </p>
-      <div className="mt-2.5 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setLeaveDismissed(true)}
-          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-100"
-        >
-          Tiếp tục ghi
-        </button>
-        <button
-          type="button"
-          onClick={meeting.isHost ? handleStop : handleLeave}
-          className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-800"
-        >
-          {meeting.isHost ? 'Đóng ngay' : 'Rời ngay'}
-        </button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/35 p-5 backdrop-blur-sm">
+      <div className="w-full max-w-sm rounded-2xl border border-red-300 bg-red-50 p-5 text-center text-stone-900 shadow-xl">
+        <p className="text-base font-semibold text-red-900">Bạn đã rời cuộc gọi Google Meet</p>
+        <p className="mt-1.5 text-sm text-stone-600">
+          {meeting.isHost
+            ? `Phòng sẽ tự đóng và tạo biên bản sau ${leaveCountdown} giây.`
+            : `Bạn sẽ tự rời phòng sau ${leaveCountdown} giây.`}
+        </p>
+        <div className="mt-4 flex items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setLeaveDismissed(true)}
+            className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-100"
+          >
+            Tiếp tục ghi
+          </button>
+          <button
+            type="button"
+            onClick={meeting.isHost ? handleStop : handleLeave}
+            className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800"
+          >
+            {meeting.isHost ? 'Đóng ngay' : 'Rời ngay'}
+          </button>
+        </div>
       </div>
     </div>
   ) : null

@@ -204,8 +204,19 @@ async function updateActiveMeeting(patch) {
 
 chrome.windows.onRemoved.addListener(async (windowId) => {
   const existing = await readStoredMeeting()
-  if (existing && existing.windowId === windowId) {
-    await writeStoredMeeting(null)
+  if (!existing || existing.windowId !== windowId) return
+  await writeStoredMeeting(null)
+
+  // Host tắt popup bằng nút X (không qua nút Dừng ghi/Huỷ phòng): vẫn đóng phòng trên server.
+  if (existing.isHost && existing.hostToken) {
+    try {
+      await closeRoom(existing.sessionId, {
+        hostUserId: existing.userId,
+        hostToken: existing.hostToken,
+      })
+    } catch (e) {
+      console.warn('[meeting] closeRoom khi đóng popup bằng nút X thất bại', e)
+    }
   }
 })
 
