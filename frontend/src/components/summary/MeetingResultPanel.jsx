@@ -41,8 +41,33 @@ export default function MeetingResultPanel({ sessionId, onBack }) {
     error: '',
   })
 
+  function fetchTranscript() {
+    if (!sessionId) return
+    getTranscript(sessionId)
+      .then((res) => {
+        setTranscriptState({ sessionId, items: res.transcript || [], error: '' })
+      })
+      .catch((err) => {
+        setTranscriptState((prev) => ({
+          sessionId,
+          items: prev.sessionId === sessionId ? prev.items : [],
+          error: err.message || 'Không tải được lời thoại',
+        }))
+      })
+  }
+
+  function handleSelectTab(nextTab) {
+    setTab(nextTab)
+    if (!isReady) return
+    if (nextTab === 'transcript') {
+      fetchTranscript()
+    } else {
+      retry()
+    }
+  }
+
   function handleJumpToTranscript(entryId) {
-    setTab('transcript')
+    handleSelectTab('transcript')
     setHighlightedTranscriptId(entryId)
     requestAnimationFrame(() => {
       const el = document.getElementById(`transcript-${entryId}`)
@@ -103,7 +128,7 @@ export default function MeetingResultPanel({ sessionId, onBack }) {
                 key={t.id}
                 type="button"
                 aria-pressed={tab === t.id}
-                onClick={() => setTab(t.id)}
+                onClick={() => handleSelectTab(t.id)}
                 className={`-mb-px min-h-10 border-b-2 text-sm ${
                   tab === t.id ? 'border-ink font-semibold text-ink' : 'border-transparent text-muted'
                 }`}
@@ -125,7 +150,7 @@ export default function MeetingResultPanel({ sessionId, onBack }) {
               summary={data.summary}
               decisions={data.decisions}
               taskCount={data.tasks.length}
-              onOpenTasks={() => setTab('tasks')}
+              onOpenTasks={() => handleSelectTab('tasks')}
             />
           </div>
           <div hidden={tab !== 'tasks'}>

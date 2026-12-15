@@ -572,13 +572,15 @@ export default function MeetingPopup() {
             : `Bạn sẽ tự rời phòng sau ${leaveCountdown} giây.`}
         </p>
         <div className="mt-4 flex items-center justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setLeaveDismissed(true)}
-            className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-100"
-          >
-            Tiếp tục ghi
-          </button>
+          {meeting.isHost && (
+            <button
+              type="button"
+              onClick={() => setLeaveDismissed(true)}
+              className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-100"
+            >
+              Tiếp tục ghi
+            </button>
+          )}
           <button
             type="button"
             onClick={meeting.isHost ? handleStop : handleLeave}

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { updateTaskApi } from '../../services/summaryApi'
 import SendTasksBar from './SendTasksBar'
 import TaskItem from './TaskItem'
@@ -38,6 +38,20 @@ export default function TaskList({
   const [editingId, setEditingId] = useState(null)
   const [validationErrors, setValidationErrors] = useState({})
   const editStartAtRef = useRef({})
+  const editingIdRef = useRef(editingId)
+  editingIdRef.current = editingId
+
+  useEffect(() => {
+    setTasks((current) => {
+      const currentById = new Map(current.map((t) => [t.id, t]))
+      return initialTasks.map((serverTask) => {
+        if (editingIdRef.current === serverTask.id && currentById.has(serverTask.id)) {
+          return currentById.get(serverTask.id)
+        }
+        return toLocalTask(serverTask)
+      })
+    })
+  }, [initialTasks])
 
   const transcriptById = new Map(transcript.map((entry) => [entry.id, entry]))
  

@@ -14,20 +14,46 @@ const fieldClass =
 export default function TaskEditForm({ task, participants = [], onSave, onCancel, meetingTimeIso }) {
   const initialDueInput = isoToInputValue(task.due_date_iso)
 
+  const initialMatched = (() => {
+    if (task.assignee_user_id) {
+      const byId = participants.find((p) => p.user_id === task.assignee_user_id)
+      if (byId) return byId
+    }
+    const norm = (task.assignee || '').trim().toLowerCase()
+    if (!norm) return null
+    return (
+      participants.find(
+        (p) =>
+          (p.user_name || '').trim().toLowerCase() === norm ||
+          (p.email || '').trim().toLowerCase() === norm ||
+          (p.user_id || '').trim().toLowerCase() === norm,
+      ) || null
+    )
+  })()
+
   const [description, setDescription] = useState(task.task_description)
-  const [assignee, setAssignee] = useState(task.assignee ?? '')
+  const [selectedParticipantId, setSelectedParticipantId] = useState(() => {
+    if (initialMatched) return initialMatched.user_id
+    if ((task.assignee || '').trim()) return '__custom__'
+    return ''
+  })
+  const [customAssignee, setCustomAssignee] = useState(() =>
+    initialMatched ? '' : (task.assignee ?? ''),
+  )
   const [dueInput, setDueInput] = useState(initialDueInput)
   const [priority, setPriority] = useState(task.priority)
 
-  const normalizedAssignee = assignee.trim().toLowerCase()
-  const matchedParticipant = normalizedAssignee
-    ? participants.find(
-        (p) =>
-          (p.user_name || '').trim().toLowerCase() === normalizedAssignee ||
-          (p.email || '').trim().toLowerCase() === normalizedAssignee ||
-          (p.user_id || '').trim().toLowerCase() === normalizedAssignee,
-      )
-    : null
+  const matchedParticipant =
+    selectedParticipantId && selectedParticipantId !== '__custom__'
+      ? participants.find((p) => p.user_id === selectedParticipantId) || null
+      : null
+
+  const resolvedAssignee =
+    selectedParticipantId === '__custom__'
+      ? customAssignee.trim() || null
+      : matchedParticipant
+        ? matchedParticipant.user_name
+        : null
 
   const chosenDueIso = dueInput === initialDueInput
     ? task.due_date_iso
@@ -41,7 +67,7 @@ export default function TaskEditForm({ task, participants = [], onSave, onCancel
     if (!canSave) return
     onSave({
       task_description: description.trim(),
-      assignee: assignee.trim() || null, // empty -> "unknown" like the API
+      assignee: resolvedAssignee, // empty -> "unknown" like the API
       assignee_user_id: matchedParticipant?.user_id ?? null,
       // Untouched date -> keep the server's exact ISO string (and its offset).
       due_date_iso: chosenDueIso,
@@ -62,21 +88,41 @@ export default function TaskEditForm({ task, participants = [], onSave, onCancel
 
       <label className="flex flex-col gap-1 text-[13px] text-muted">
         Ai làm
-        <input
-          className={fieldClass}
-          list={`participants-${task.id}`}
-          value={assignee}
-          placeholder="Chọn thành viên hoặc nhập tên"
-          onChange={(e) => setAssignee(e.target.value)}
-        />
-        {participants.length > 0 && (
-          <datalist id={`participants-${task.id}`}>
-            {participants.map((p) => (
-              <option key={p.user_id} value={p.user_name}>
-                {p.email || ''}
-              </option>
-            ))}
-          </datalist>
+        {participants.length > 0 ? (
+          <>
+            <select
+              className={fieldClass}
+              value={selectedParticipantId}
+              onChange={(e) => setSelectedParticipantId(e.target.value)}
+            >
+              <option value="">Chưa rõ ai làm</option>
+              {participants.map((p) => (
+                <option key={p.user_id} value={p.user_id}>
+                  {p.user_name}
+                  {p.email ? ` (${p.email})` : ''}
+                </option>
+              ))}
+              <option value="__custom__">Nhập tên khác…</option>
+            </select>
+            {selectedParticipantId === '__custom__' && (
+              <input
+                className={fieldClass}
+                value={customAssignee}
+                placeholder="Nhập tên người phụ trách"
+                onChange={(e) => setCustomAssignee(e.target.value)}
+              />
+            )}
+          </>
+        ) : (
+          <input
+            className={fieldClass}
+            value={customAssignee}
+            placeholder="Nhập tên người phụ trách"
+            onChange={(e) => {
+              setSelectedParticipantId('__custom__')
+              setCustomAssignee(e.target.value)
+            }}
+          />
         )}
         {matchedParticipant?.email && (
           <span className="text-xs text-ok">

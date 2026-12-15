@@ -4,11 +4,12 @@ import { createRoom } from '../../services/rooms'
 
 export default function CreateMeeting({ hostName = 'Hoàng', hostUserId, onBack, onOpenRoom }) {
   const [title, setTitle] = useState('')
+  const [agree, setAgree] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const { status, devices, deviceId, setDeviceId, level, openPermissionTab } = useMic()
 
-  const canStart = title.trim() && status === 'granted' && !loading
+  const canStart = title.trim() && agree && status === 'granted' && !loading
 
   const handleOpenRoom = async () => {
     setLoading(true)
@@ -78,10 +79,18 @@ export default function CreateMeeting({ hostName = 'Hoàng', hostUserId, onBack,
         <span className="font-medium text-emerald-700">{level > 0.15 ? 'Nghe rõ' : 'Chưa nghe thấy'}</span>
       </div>
 
-      <p className="mt-6 text-sm text-stone-500">
-        Mỗi người tự bật mic của mình và phải đồng ý trước khi được ghi. Âm thanh được gửi lên máy chủ của nhóm
-        và dịch vụ chuyển giọng nói thành chữ.
-      </p>
+      <label className="mt-6 flex items-start gap-3 text-sm text-stone-700">
+        <input
+          type="checkbox"
+          checked={agree}
+          onChange={(e) => setAgree(e.target.checked)}
+          className="mt-0.5 h-5 w-5 shrink-0"
+        />
+        <span>
+          Tôi đồng ý ghi giọng nói của mình, lưu lời thoại trên máy chủ nhóm và gửi văn bản lời thoại tới dịch vụ
+          AI bên ngoài để tóm tắt, trích xuất công việc. Tôi có thể tắt mic bất cứ lúc nào.
+        </span>
+      </label>
 
       {error && <p className="mt-4 text-sm text-red-700">{error}</p>}
 

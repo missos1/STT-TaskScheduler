@@ -98,10 +98,16 @@ export default function PreJoinScreen({ sessionId, userId, defaultName = 'Hoàng
 
       <hr className="my-5 border-stone-200" />
 
-      <label className="flex gap-3">
-        <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-5 w-5" />
+      <label className="flex items-start gap-3 text-sm text-stone-700">
+        <input
+          type="checkbox"
+          checked={agree}
+          onChange={(e) => setAgree(e.target.checked)}
+          className="mt-0.5 h-5 w-5 shrink-0"
+        />
         <span>
-          Tôi đồng ý cho ghi giọng nói của mình trong cuộc họp này. Tôi có thể tắt mic hoặc rời đi bất cứ lúc nào.
+          Tôi đồng ý ghi giọng nói của mình, lưu lời thoại trên máy chủ nhóm và gửi văn bản lời thoại tới dịch vụ
+          AI bên ngoài để tóm tắt, trích xuất công việc. Tôi có thể tắt mic hoặc rời đi bất cứ lúc nào.
         </span>
       </label>
 
