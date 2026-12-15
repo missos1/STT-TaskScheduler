@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import wave
 from datetime import datetime
 from typing import Optional
@@ -33,7 +34,7 @@ _asr = None
 _asr_failed = False
 _llm = None
 _llm_failed = False
-
+_asr_lock = threading.Lock()
 
 # ------------------------------------------------------------------ engines
 def get_asr():
@@ -41,21 +42,24 @@ def get_asr():
     global _asr, _asr_failed
     if _asr is not None or _asr_failed:
         return _asr
+    with _asr_lock:
+        if _asr is not None or _asr_failed:
+            return _asr
 
-    try:
-        from .STT.asr_engine import GipformerASRGPU
+        try:
+            from .STT.asr_engine import GipformerASRGPU
 
-        _asr = GipformerASRGPU(
-            # Phai la None chu khong phai "" khi khong co token: huggingface_hub
-            # dung "" thanh header "Bearer " va bi tu choi.
-            hf_token=os.getenv("HF_TOKEN") or None,
-            version=os.getenv("ASR_VERSION", "1.5"),
-            quantize=os.getenv("ASR_QUANTIZE", "fp32"),
-            provider=os.getenv("ASR_PROVIDER", "cuda"),
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.exception("Khong khoi tao duoc ASR: %s", exc)
-        _asr_failed = True
+            _asr = GipformerASRGPU(
+                # Phai la None chu khong phai "" khi khong co token: huggingface_hub
+                # dung "" thanh header "Bearer " va bi tu choi.
+                hf_token=os.getenv("HF_TOKEN") or None,
+                version=os.getenv("ASR_VERSION", "1.5"),
+                quantize=os.getenv("ASR_QUANTIZE", "fp32"),
+                provider=os.getenv("ASR_PROVIDER", "cuda"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Khong khoi tao duoc ASR: %s", exc)
+            _asr_failed = True
     return _asr
 
 

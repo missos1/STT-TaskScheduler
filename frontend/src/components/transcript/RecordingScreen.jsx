@@ -30,6 +30,7 @@ export default function RecordingScreen({
   managedSocket = false,
   externalWsState,
   externalLines,
+  meetMuted = null,
   onStop,
   onLeave,
 }) {
@@ -37,19 +38,27 @@ export default function RecordingScreen({
   const [internalLines, setInternalLines] = useState([])
   const [bytes, setBytes] = useState(0)
   const [internalWsState, setInternalWsState] = useState('đang kết nối')
+  const [manualMuted, setManualMuted] = useState(false)
   const endRef = useRef(null)
   const startRef = useRef(Date.now())
 
   const lines = managedSocket ? externalLines || [] : internalLines
   const wsState = managedSocket ? externalWsState || 'đã kết nối' : internalWsState
+  const isMutedByMeet = meetMuted === true
+  const effectiveMuted = isMutedByMeet || manualMuted
 
-  const { recording, error, start, stop } = useRecorder({
+  const { recording, muted, error, start, stop, setMuted } = useRecorder({
     deviceId,
+    initialMuted: effectiveMuted,
     onChunk: (buf) => {
       setBytes((b) => b + buf.byteLength)
       sendAudio(buf)
     },
   })
+
+  useEffect(() => {
+    setMuted(effectiveMuted)
+  }, [effectiveMuted, setMuted])
 
   // Kết nối server và bật thu khi vào màn; dọn dẹp khi rời màn
   useEffect(() => {
@@ -137,12 +146,34 @@ export default function RecordingScreen({
 
       <div className="flex items-center justify-between px-4 py-2 text-sm">
         <span className="flex items-center gap-2">
-          <span className={`h-2.5 w-2.5 rounded-full ${recording ? 'bg-emerald-700' : 'bg-stone-400'}`} />
-          {recording ? 'Mic đang bật' : 'Mic đang tắt'}
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${recording && !muted ? 'bg-emerald-700' : 'bg-stone-400'}`}
+          />
+          {recording && !muted
+            ? meetMuted === false
+              ? 'Mic đang bật · đồng bộ Meet'
+              : 'Mic đang bật'
+            : isMutedByMeet
+              ? 'Mic đang tắt (theo Google Meet)'
+              : 'Mic đang tắt'}
         </span>
-        <button onClick={recording ? stop : start} className="text-blue-900 underline">
-          {recording ? 'Tắt mic' : 'Bật mic'}
-        </button>
+        {isMutedByMeet ? (
+          <span className="text-xs text-stone-400">Đang tắt trên Meet</span>
+        ) : recording && !muted ? (
+          <button onClick={() => setManualMuted(true)} className="text-blue-900 underline">
+            Tắt mic
+          </button>
+        ) : (
+          <button
+            onClick={() => {
+              setManualMuted(false)
+              if (!recording) start()
+            }}
+            className="text-blue-900 underline"
+          >
+            Bật mic
+          </button>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 pb-4">

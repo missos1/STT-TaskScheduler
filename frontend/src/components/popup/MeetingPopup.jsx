@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { closeMeetingPopup, getActiveMeeting, updateActiveMeeting } from '../../services/popup'
+import {
+  closeMeetingPopup,
+  getActiveMeeting,
+  subscribeActiveMeeting,
+  syncMeetState,
+  updateActiveMeeting,
+} from '../../services/popup'
 import { closeRoom, startRoom } from '../../services/rooms'
 import { connect, disconnect, sendLeave } from '../../services/socket'
 import HostWaitingRoom from '../host/HostWaitingRoom'
@@ -9,6 +15,7 @@ import RecordingScreen from '../transcript/RecordingScreen'
 // Chỉ ghi âm khi có một tab Google Meet đang mở: đó là "nguồn" của cuộc họp.
 const MEET_URL_PATTERN = 'https://meet.google.com/*'
 const NO_TAB_SECONDS = 6
+const LEAVE_GRACE_SECONDS = 10
 
 const pad = (n) => String(n).padStart(2, '0')
 const fmtClock = (timestampMs) => {
@@ -18,6 +25,11 @@ const fmtClock = (timestampMs) => {
 
 export default function MeetingPopup() {
   const [meeting, setMeeting] = useState(null)
+  const [meetMuted, setMeetMuted] = useState(null)
+  const [meetInCall, setMeetInCall] = useState(null)
+  const [meetWasInCall, setMeetWasInCall] = useState(false)
+  const [leaveDismissed, setLeaveDismissed] = useState(false)
+  const [leaveCountdown, setLeaveCountdown] = useState(LEAVE_GRACE_SECONDS)
   const [loaded, setLoaded] = useState(false)
   // checking -> none | confirm -> ready
   const [tabCheck, setTabCheck] = useState('checking')
@@ -30,14 +42,42 @@ export default function MeetingPopup() {
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
   const closingRef = useRef(false)
+  const actionLockRef = useRef(false)
   const cleanedRef = useRef(false)
   const recStartRef = useRef(Date.now())
 
   useEffect(() => {
     getActiveMeeting()
-      .then((m) => setMeeting(m))
+      .then((m) => {
+        setMeeting(m)
+        setMeetMuted(typeof m?.meetMuted === 'boolean' ? m.meetMuted : null)
+        setMeetInCall(typeof m?.meetInCall === 'boolean' ? m.meetInCall : null)
+        setMeetWasInCall(Boolean(m?.meetWasInCall || m?.meetInCall === true))
+      })
       .finally(() => setLoaded(true))
   }, [])
+
+  // Lắng nghe thay đổi trạng thái mic & cuộc gọi từ Google Meet (không đụng tới state `meeting` để tránh reconnect WS).
+  useEffect(() => {
+    return subscribeActiveMeeting((m) => {
+      if (!m) return
+      setMeetMuted(typeof m.meetMuted === 'boolean' ? m.meetMuted : null)
+      setMeetInCall(typeof m.meetInCall === 'boolean' ? m.meetInCall : null)
+      setMeetWasInCall(Boolean(m.meetWasInCall || m.meetInCall === true))
+    })
+  }, [])
+
+  // Đồng bộ trạng thái Meet ngay khi tab đã sẵn sàng.
+  useEffect(() => {
+    if (tabCheck !== 'ready' || meeting?.meetingTabId == null) return
+    syncMeetState(meeting.meetingTabId).then((res) => {
+      if (typeof res?.muted === 'boolean') setMeetMuted(res.muted)
+      if (typeof res?.inCall === 'boolean') {
+        setMeetInCall(res.inCall)
+        if (res.inCall) setMeetWasInCall(true)
+      }
+    })
+  }, [tabCheck, meeting?.meetingTabId])
 
   const finish = useCallback(async () => {
     if (closingRef.current) return
@@ -121,6 +161,13 @@ export default function MeetingPopup() {
         meetUrl: tab.url || '',
       })
       if (res && res.ok === false) throw new Error(res.error || 'Không lưu được tab')
+      if (typeof res?.meeting?.meetMuted === 'boolean') {
+        setMeetMuted(res.meeting.meetMuted)
+      }
+      if (typeof res?.meeting?.meetInCall === 'boolean') {
+        setMeetInCall(res.meeting.meetInCall)
+        if (res.meeting.meetInCall) setMeetWasInCall(true)
+      }
       setMeeting((m) => (m ? { ...m, meetingTabId: tab.id } : m))
       setTabCheck('ready')
     } catch (e) {
@@ -221,7 +268,9 @@ export default function MeetingPopup() {
   }
 
   // Host bấm Dừng ghi hoặc Huỷ phòng
-  const handleStop = async () => {
+  const handleStop = useCallback(async () => {
+    if (!meeting || actionLockRef.current) return
+    actionLockRef.current = true
     try {
       await closeRoom(meeting.sessionId, {
         hostUserId: meeting.userId,
@@ -231,13 +280,44 @@ export default function MeetingPopup() {
       console.error('closeRoom lỗi', e)
     }
     await finish()
-  }
+  }, [meeting, finish])
 
   // Thành viên bấm Rời
-  const handleLeave = async () => {
+  const handleLeave = useCallback(async () => {
+    if (actionLockRef.current) return
+    actionLockRef.current = true
     sendLeave()
     await finish()
-  }
+  }, [finish])
+
+  // Khi người dùng vào lại cuộc gọi Meet -> đặt lại bộ đếm rời phòng.
+  useEffect(() => {
+    if (meetInCall === true) {
+      setLeaveDismissed(false)
+      setLeaveCountdown(LEAVE_GRACE_SECONDS)
+    }
+  }, [meetInCall])
+
+  const showLeaveBanner =
+    tabCheck === 'ready' && meetWasInCall && meetInCall === false && !leaveDismissed
+
+  // Đếm ngược tự động đóng/rời phòng sau khi rời cuộc gọi Google Meet.
+  useEffect(() => {
+    if (!showLeaveBanner) {
+      setLeaveCountdown(LEAVE_GRACE_SECONDS)
+      return undefined
+    }
+    if (leaveCountdown <= 0) {
+      if (meeting?.isHost) {
+        handleStop()
+      } else {
+        handleLeave()
+      }
+      return undefined
+    }
+    const timer = setTimeout(() => setLeaveCountdown((n) => n - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [showLeaveBanner, leaveCountdown, meeting?.isHost, handleStop, handleLeave])
 
   if (!loaded) {
     return (
@@ -329,6 +409,33 @@ export default function MeetingPopup() {
   const status = roomState?.status || 'waiting'
   const participants = roomState?.participants || []
 
+  const leaveBanner = showLeaveBanner ? (
+    <div className="fixed inset-x-3 top-3 z-50 rounded-xl border border-red-300 bg-red-50 p-3 text-stone-900 shadow-lg">
+      <p className="text-sm font-semibold text-red-900">Bạn đã rời cuộc gọi Google Meet</p>
+      <p className="mt-0.5 text-xs text-stone-600">
+        {meeting.isHost
+          ? `Phòng sẽ tự đóng và tạo biên bản sau ${leaveCountdown} giây.`
+          : `Bạn sẽ tự rời phòng sau ${leaveCountdown} giây.`}
+      </p>
+      <div className="mt-2.5 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setLeaveDismissed(true)}
+          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-100"
+        >
+          Tiếp tục ghi
+        </button>
+        <button
+          type="button"
+          onClick={meeting.isHost ? handleStop : handleLeave}
+          className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-800"
+        >
+          {meeting.isHost ? 'Đóng ngay' : 'Rời ngay'}
+        </button>
+      </div>
+    </div>
+  ) : null
+
   if (status === 'waiting') {
     if (meeting.isHost) {
       const members =
@@ -351,14 +458,17 @@ export default function MeetingPopup() {
             ]
 
       return (
-        <HostWaitingRoom
-          code={meeting.sessionId}
-          members={members}
-          onStart={handleStartRecording}
-          onCancel={handleStop}
-          starting={starting}
-          error={startError}
-        />
+        <>
+          {leaveBanner}
+          <HostWaitingRoom
+            code={meeting.sessionId}
+            members={members}
+            onStart={handleStartRecording}
+            onCancel={handleStop}
+            starting={starting}
+            error={startError}
+          />
+        </>
       )
     }
 
@@ -380,28 +490,35 @@ export default function MeetingPopup() {
         : [{ id: meeting.userId, name: meeting.displayName, here: true, note: 'bạn' }]
 
     return (
-      <WaitingRoom
-        meetingTitle={roomState?.title || meeting.title || 'Cuộc họp'}
-        hostName={roomState?.host_name || 'Chủ trì'}
-        people={people}
-        onLeave={handleLeave}
-      />
+      <>
+        {leaveBanner}
+        <WaitingRoom
+          meetingTitle={roomState?.title || meeting.title || 'Cuộc họp'}
+          hostName={roomState?.host_name || 'Chủ trì'}
+          people={people}
+          onLeave={handleLeave}
+        />
+      </>
     )
   }
 
   return (
-    <RecordingScreen
-      title={roomState?.title || meeting.title || 'Cuộc họp'}
-      isHost={meeting.isHost}
-      deviceId={meeting.deviceId}
-      code={meeting.sessionId}
-      userId={meeting.userId}
-      userName={meeting.displayName}
-      managedSocket
-      externalWsState={wsState}
-      externalLines={lines}
-      onStop={handleStop}
-      onLeave={handleLeave}
-    />
+    <>
+      {leaveBanner}
+      <RecordingScreen
+        title={roomState?.title || meeting.title || 'Cuộc họp'}
+        isHost={meeting.isHost}
+        deviceId={meeting.deviceId}
+        code={meeting.sessionId}
+        userId={meeting.userId}
+        userName={meeting.displayName}
+        managedSocket
+        externalWsState={wsState}
+        externalLines={lines}
+        meetMuted={leaveDismissed ? null : meetMuted}
+        onStop={handleStop}
+        onLeave={handleLeave}
+      />
+    </>
   )
 }
