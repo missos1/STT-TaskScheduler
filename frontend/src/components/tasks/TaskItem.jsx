@@ -62,6 +62,26 @@ export default function TaskItem({
           </div>
         )}
  
+        {!isSkipped && sourceEntries.length > 0 && (
+          <div className="space-y-1 border-l-2 border-line pl-2.5 text-xs text-muted">
+            {sourceEntries.map((entry) => (
+              <p key={entry.id} className="leading-snug">
+                <span className="font-medium text-ink">{entry.user_name}:</span>{' '}
+                “{entry.text}”{' '}
+                {onJumpToTranscript && (
+                  <button
+                    type="button"
+                    onClick={() => onJumpToTranscript(entry.id)}
+                    className="text-accent underline underline-offset-2"
+                  >
+                    Xem lời thoại
+                  </button>
+                )}
+              </p>
+            ))}
+          </div>
+        )}
+
         {!isSkipped && isEditing && (
           <TaskEditForm
             task={task}
@@ -93,26 +113,6 @@ export default function TaskItem({
                 <span className="text-warn">· AI chưa chắc chắn</span>
               )}
             </div>
-
-            {sourceEntries.length > 0 && (
-              <div className="space-y-1 border-l-2 border-line pl-2.5 text-xs text-muted">
-                {sourceEntries.map((entry) => (
-                  <p key={entry.id} className="leading-snug">
-                    <span className="font-medium text-ink">{entry.user_name}:</span>{' '}
-                    “{entry.text}”{' '}
-                    {onJumpToTranscript && (
-                      <button
-                        type="button"
-                        onClick={() => onJumpToTranscript(entry.id)}
-                        className="text-accent underline underline-offset-2"
-                      >
-                        Xem lời thoại
-                      </button>
-                    )}
-                  </p>
-                ))}
-              </div>
-            )}
  
             {isEdited(task) && <span className="text-[13px] text-muted">Bạn đã sửa việc này.</span>}
  

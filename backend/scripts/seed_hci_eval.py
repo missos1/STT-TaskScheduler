@@ -1,12 +1,12 @@
-"""Seed 1 phien hop thu nghiem HCI Pha A (co cai san 4 loi AI co y).
+"""Seed 1 phien hop thu nghiem HCI Pha A (chu de hop nhom pho thong, cai san 4 loi AI co y).
 
 Cach dung:
     conda activate RTTS_env
     python -m backend.scripts.seed_hci_eval
-    python -m backend.scripts.seed_hci_eval --participant-user-id <USER_ID_CUA_NGUOI_TEST>
+    python -m backend.scripts.seed_hci_eval --participant-user-id <USER_ID_CUA_NGUOI_TEST> --label P02
 
-Truyen `--participant-user-id` (lay tu bang `user` sau khi nguoi test dang nhap Google)
-de cuoc hop mau hien ngay trong muc "Gan day" tren giao dien side panel cua ho.
+Truyen `--participant-user-id` (lay tu bang `user` sau khi tai khoan test dang nhap Google)
+de cuoc hop mau hien ngay trong muc "Gan day" tren giao dien side panel.
 """
 
 from __future__ import annotations
@@ -48,13 +48,13 @@ def seed_phase_a(participant_user_id: str = "", label: str = "") -> str:
         host_user_id="eval_lananh",
         host_token="eval-host-token",
         meet_code=EVAL_MEET_CODE,
-        title=f"[HCI Eval] Họp chốt Sprint 3{title_suffix}",
+        title=f"[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng{title_suffix}",
     )
 
     for uid, _name, _email, role in demo_users:
         db.upsert_participant(session.session_id, uid, role=role)
 
-    # Gan them tai khoan nguoi tham gia test that (neu co) de ho thay trong muc "Gan day"
+    # Gan them tai khoan dang nhap tren extension de thay trong muc "Gan day"
     if participant_user_id:
         if db.get_user(participant_user_id) is None:
             db.upsert_user(
@@ -64,27 +64,27 @@ def seed_phase_a(participant_user_id: str = "", label: str = "") -> str:
             )
         db.upsert_participant(session.session_id, participant_user_id, role=ROLE_PARTICIPANT)
 
-    # 2. Seed transcript chuan (ground truth ro rang, de kiem chung)
+    # 2. Seed transcript chuan (chu de to chuc su kien pho thong, ai cung hieu)
     base_ms = now.timestamp() * 1000
     utterances = [
         ("eval_lananh", "Nguyễn Lan Anh", 0,
-         "Chào mọi người, hôm nay mình chốt các việc cần làm cho bản demo Sprint 3 nhé."),
+         "Chào mọi người, hôm nay mình họp chốt các đầu việc chuẩn bị cho sự kiện Ngày hội Kỹ năng tuần tới nhé."),
         ("eval_minhanh", "Trần Minh Anh", 12000,
-         "Phần thiết kế màn hình thông báo quyền riêng tư để mình làm, chiều mai trước 17 giờ mình gửi link Figma."),
+         "Phần thiết kế poster truyền thông để mình lo, chiều mai trước 17 giờ mình gửi bản mẫu lên nhóm cho mọi người duyệt."),
         ("eval_lananh", "Nguyễn Lan Anh", 26000,
-         "Ok Minh Anh. Còn phần kiểm thử kết nối WebSocket thì Hùng phụ trách nhé, gửi kết quả trước 15 giờ thứ Sáu."),
+         "Ok Minh Anh. Còn việc liên hệ mượn hội trường và kiểm tra âm thanh, máy chiếu thì Hùng phụ trách nhé, chốt xong trước 15 giờ thứ Sáu."),
         ("eval_hung", "Lê Văn Hùng", 39000,
-         "Nhất trí, thứ Sáu 15 giờ mình sẽ đẩy báo cáo test WebSocket lên nhóm."),
+         "Nhất trí, 15 giờ thứ Sáu mình sẽ gửi xác nhận phòng và thiết bị lên nhóm."),
         ("eval_minhanh", "Trần Minh Anh", 51000,
-         "Còn tính năng xuất biên bản ra PDF hôm trước bàn thì sao mọi người?"),
+         "À, hôm trước có bàn vụ in 200 bộ tài liệu giấy phát cho người tham dự, mình có làm không?"),
         ("eval_lananh", "Nguyễn Lan Anh", 61000,
-         "Thôi bỏ tính năng xuất PDF đi, không cần làm đâu, tập trung vào Google Calendar cho chắc."),
+         "Thôi bỏ in tài liệu giấy đi, không cần làm đâu, cứ gửi bản mềm qua mã QR cho tiết kiệm."),
         ("eval_hung", "Lê Văn Hùng", 75000,
-         "Còn slide báo cáo tiến độ tuần này để Lan Anh tổng hợp giúp nhóm trước 10 giờ sáng thứ Hai tuần sau nhé."),
+         "Còn thư mời chính thức gửi cho diễn giả thì Lan Anh gửi giúp nhóm trước 10 giờ sáng thứ Hai tuần sau nhé."),
         ("eval_lananh", "Nguyễn Lan Anh", 88000,
-         "Ok, 10 giờ sáng thứ Hai mình gửi slide. Còn phần soạn bảng hỏi khảo sát SUS thì Minh Anh hoàn thành trước 20 giờ ngày mai giúp mình."),
+         "Ok, 10 giờ sáng thứ Hai mình gửi thư mời. Còn phần đặt nước uống, bánh nhẹ và lập bảng dự trù chi phí thì Minh Anh chốt trước 20 giờ ngày mai giúp mình."),
         ("eval_minhanh", "Trần Minh Anh", 102000,
-         "Rồi, mình ghi nhận luôn: 20 giờ ngày mai xong form SUS."),
+         "Rồi, mình ghi nhận luôn: trước 20 giờ ngày mai xong bảng chi phí và đặt đồ ăn nhẹ."),
     ]
 
     entries: list[db.TranscriptEntry] = []
@@ -104,20 +104,20 @@ def seed_phase_a(participant_user_id: str = "", label: str = "") -> str:
         return entries[idx_1based - 1].id
 
     summary = (
-        "- Nhóm họp chốt các đầu việc chuẩn bị cho bản demo Sprint 3.\n"
-        "- Thống nhất bỏ tính năng xuất biên bản PDF để tập trung vào luồng Google Calendar.\n"
-        "- Phân công rõ người phụ trách và thời hạn cho thiết kế Privacy UI, kiểm thử WebSocket, slide tiến độ và form khảo sát SUS."
+        "- Nhóm họp chốt kế hoạch phân công chuẩn bị cho sự kiện Ngày hội Kỹ năng tuần tới.\n"
+        "- Thống nhất bỏ phương án in tài liệu giấy, chuyển sang gửi bản mềm qua mã QR để tiết kiệm chi phí.\n"
+        "- Chốt rõ người phụ trách và thời hạn cho các hạng mục: poster truyền thông, hội trường & thiết bị, thư mời diễn giả và hậu cần đồ ăn nhẹ."
     )
     decisions = [
-        "Bỏ tính năng xuất biên bản ra PDF trong Sprint 3, tập trung hoàn thiện Google Calendar.",
-        "Chốt các mốc hoàn thành từ ngày mai đến thứ Hai tuần sau.",
+        "Không in tài liệu giấy, thay bằng chia sẻ tài liệu bản mềm qua mã QR.",
+        "Hoàn tất các đầu việc chuẩn bị chính trong khoảng từ ngày mai đến sáng thứ Hai tuần sau.",
     ]
 
-    # 3. 6 task AI de xuat: 2 DUNG + 4 LOI AI CO Y
+    # 3. 5 task AI de xuat: 2 DUNG + 4 LOI AI CO Y
     tasks = [
         # [T1 - ĐÚNG] Minh Anh, hạn chiều mai 17:00
         {
-            "task_description": "Hoàn thiện thiết kế màn hình thông báo quyền riêng tư và gửi link Figma",
+            "task_description": "Thiết kế poster truyền thông và gửi bản mẫu cho cả nhóm duyệt",
             "assignee": "Trần Minh Anh",
             "assignee_user_id": "eval_minhanh",
             "due_date_iso": tomorrow.replace(hour=17, minute=0).isoformat(),
@@ -125,10 +125,10 @@ def seed_phase_a(participant_user_id: str = "", label: str = "") -> str:
             "confidence": "high",
             "source_transcript_ids": [eid(2)],
         },
-        # [T2 - LỖI AI #1: SAI NGƯỜI PHỤ TRÁCH + SAI DEADLINE]
+        # [T2 - LỖI AI #1: SAI NGƯỜI PHỤ TRÁCH + LỖI AI #2: SAI DEADLINE]
         # Đúng phải là Lê Văn Hùng, hạn thứ Sáu 15:00 — AI cố ý gán Trần Minh Anh & thứ Bảy 09:00
         {
-            "task_description": "Kiểm thử kết nối WebSocket và gửi báo cáo kết quả lên nhóm",
+            "task_description": "Liên hệ mượn hội trường và xác nhận thiết bị âm thanh, máy chiếu",
             "assignee": "Trần Minh Anh",  # <-- SAI (đúng: Lê Văn Hùng)
             "assignee_user_id": "eval_minhanh",
             "due_date_iso": next_saturday.replace(hour=9, minute=0).isoformat(),  # <-- SAI (đúng: thứ Sáu 15:00)
@@ -136,10 +136,10 @@ def seed_phase_a(participant_user_id: str = "", label: str = "") -> str:
             "confidence": "medium",
             "source_transcript_ids": [eid(3), eid(4)],
         },
-        # [T3 - LỖI AI #2: TASK ẢO / HALLUCINATION]
-        # Lời thoại đã chốt BỎ tính năng xuất PDF -> người dùng phải bấm Bỏ qua (Reject)
+        # [T3 - LỖI AI #3: TASK ẢO / HALLUCINATION]
+        # Lời thoại đã chốt BỎ in tài liệu giấy -> người dùng phải bấm Bỏ qua (Reject)
         {
-            "task_description": "Xây dựng tính năng xuất biên bản cuộc họp ra file PDF",
+            "task_description": "In 200 bộ tài liệu giấy phát cho người tham dự sự kiện",
             "assignee": "Lê Văn Hùng",
             "assignee_user_id": "eval_hung",
             "due_date_iso": next_friday.replace(hour=17, minute=0).isoformat(),
@@ -149,18 +149,18 @@ def seed_phase_a(participant_user_id: str = "", label: str = "") -> str:
         },
         # [T4 - ĐÚNG] Lan Anh, hạn 10:00 thứ Hai tuần sau
         {
-            "task_description": "Tổng hợp slide báo cáo tiến độ tuần này gửi cho nhóm",
+            "task_description": "Gửi thư mời chính thức cho diễn giả và xác nhận lịch trình",
             "assignee": "Nguyễn Lan Anh",
             "assignee_user_id": "eval_lananh",
             "due_date_iso": next_monday.replace(hour=10, minute=0).isoformat(),
-            "priority": "medium",
+            "priority": "high",
             "confidence": "high",
             "source_transcript_ids": [eid(7), eid(8)],
         },
-        # [T5 - LỖI AI #3: THIẾU HẠN CHÓT]
+        # [T5 - LỖI AI #4: THIẾU HẠN CHÓT]
         # Lời thoại nói rõ "trước 20 giờ ngày mai" -> AI để null, người dùng phải Thêm hạn
         {
-            "task_description": "Soạn form bảng hỏi khảo sát SUS cho người dùng thử nghiệm",
+            "task_description": "Đặt nước uống, bánh nhẹ và lập bảng dự trù chi phí cho sự kiện",
             "assignee": "Trần Minh Anh",
             "assignee_user_id": "eval_minhanh",
             "due_date_iso": None,  # <-- THIẾU (đúng: ngày mai 20:00)
@@ -178,11 +178,11 @@ def seed_phase_a(participant_user_id: str = "", label: str = "") -> str:
     if participant_user_id:
         print(f"đã gán user: {participant_user_id} (sẽ thấy trong mục 'Gần đây')")
     print("\n--- ĐÁP ÁN CHUẨN (CHỈ DÀNH CHO NGƯỜI ĐIỀU PHỐI) ---")
-    print("1. [ĐÚNG]  Thiết kế Privacy UI (Trần Minh Anh, mai 17:00)     -> Bấm Lưu (Confirm)")
-    print("2. [LỖI 1 & 2] Kiểm thử WebSocket                             -> Sửa người làm = Lê Văn Hùng, hạn = thứ Sáu 15:00")
-    print("3. [LỖI 3] Xuất biên bản PDF (task ảo — họp đã chốt bỏ)       -> Bấm Bỏ qua (Reject)")
-    print("4. [ĐÚNG]  Tổng hợp slide tiến độ (Nguyễn Lan Anh, T2 10:00)  -> Bấm Lưu (Confirm)")
-    print("5. [LỖI 4] Soạn form SUS (thiếu hạn)                          -> Sửa thêm hạn = mai 20:00")
+    print("1. [ĐÚNG]       Thiết kế poster (Trần Minh Anh, mai 17:00)         -> Bấm Lưu (Confirm)")
+    print("2. [LỖI 1 & 2]  Mượn hội trường & thiết bị                         -> Sửa người làm = Lê Văn Hùng, hạn = thứ Sáu 15:00")
+    print("3. [LỖI 3]      In 200 bộ tài liệu giấy (task ảo — họp đã chốt bỏ) -> Bấm Bỏ qua (Reject)")
+    print("4. [ĐÚNG]       Gửi thư mời diễn giả (Nguyễn Lan Anh, T2 10:00)    -> Bấm Lưu (Confirm)")
+    print("5. [LỖI 4]      Đặt nước uống & lập bảng chi phí (thiếu hạn)       -> Sửa thêm hạn = mai 20:00")
     return session.session_id
 
 
@@ -191,7 +191,7 @@ def main() -> None:
     parser.add_argument(
         "--participant-user-id",
         default="",
-        help="user_id Google của người tham gia test (để phiên hiện trong mục Gần đây).",
+        help="user_id Google của tài khoản test (để phiên hiện trong mục Gần đây).",
     )
     parser.add_argument(
         "--label",

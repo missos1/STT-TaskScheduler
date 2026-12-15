@@ -38,19 +38,19 @@ Tài liệu này gom đầy đủ quy trình, kịch bản thử nghiệm, bản
    conda activate RTTS_env
    python -m backend.scripts.seed_hci_eval --participant-user-id <USER_ID> --label P01
    ```
-3. Mở side panel → mục **Gần đây** → bấm vào cuộc họp **`[HCI Eval] Họp chốt Sprint 3 (P01)`**.
+3. Mở side panel → mục **Gần đây** → bấm vào cuộc họp **`[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P01)`**.
 
 ### 2.3. Đề bài đọc cho người tham gia (không tiết lộ có bao nhiêu lỗi)
-> *"Bạn vừa tham gia một cuộc họp nhóm chốt Sprint 3. Hệ thống AI đã tự động tạo Tóm tắt, Danh sách việc (Tasks) và Lời thoại. Hãy mở tab **Việc**, rà soát toàn bộ các việc AI đề xuất (bạn có thể kiểm chứng lại bằng trích dẫn hoặc tab **Lời thoại**), rồi xử lý từng việc: **Lưu** nếu đúng, **Sửa** nếu sai/thiếu thông tin, hoặc **Bỏ qua** nếu việc đó không tồn tại trong cuộc họp. Khi xong hết, bấm gửi các việc đã duyệt."*
+> *"Bạn vừa tham gia một cuộc họp nhóm chuẩn bị cho sự kiện Ngày hội Kỹ năng. Hệ thống AI đã tự động tạo Tóm tắt, Danh sách việc (Tasks) và Lời thoại. Hãy mở tab **Việc**, rà soát toàn bộ các việc AI đề xuất (bạn có thể kiểm chứng lại bằng trích dẫn hoặc tab **Lời thoại**), rồi xử lý từng việc: **Lưu** nếu đúng, **Sửa** nếu sai/thiếu thông tin, hoặc **Bỏ qua** nếu việc đó không tồn tại trong cuộc họp. Khi xong hết, bấm gửi các việc đã duyệt."*
 
 *(Khuyến khích người test vừa làm vừa nói suy nghĩ — **Think-aloud** — để ghi chú định tính.)*
 
 ### 2.4. Đáp án chuẩn 4 lỗi AI cài sẵn (chỉ người điều phối xem)
-1. **Task 1 (Đúng):** Thiết kế Privacy UI — Trần Minh Anh, hạn ngày mai 17:00 → **Confirm (Lưu)**.
-2. **Task 2 (Lỗi #1 – Sai người làm & Lỗi #2 – Sai deadline):** Kiểm thử WebSocket — AI ghi *Trần Minh Anh, thứ Bảy 09:00* → đúng phải sửa thành **Lê Văn Hùng, thứ Sáu 15:00** (**Edit**).
-3. **Task 3 (Lỗi #3 – Task ảo / Hallucination):** Xuất biên bản PDF (`confidence: low`) — cuộc họp đã chốt bỏ → phải bấm **Bỏ qua (Reject)**.
-4. **Task 4 (Đúng):** Tổng hợp slide tiến độ — Nguyễn Lan Anh, thứ Hai 10:00 → **Confirm (Lưu)**.
-5. **Task 5 (Lỗi #4 – Thiếu deadline):** Soạn form SUS (`confidence: low`, `due_date_iso: null`) — lời thoại nói rõ *20:00 ngày mai* → phải bấm **Thêm hạn / Sửa** (**Edit**).
+1. **Task 1 (Đúng):** Thiết kế poster truyền thông — Trần Minh Anh, hạn ngày mai 17:00 → **Confirm (Lưu)**.
+2. **Task 2 (Lỗi #1 – Sai người làm & Lỗi #2 – Sai deadline):** Liên hệ mượn hội trường & thiết bị âm thanh, máy chiếu — AI ghi *Trần Minh Anh, thứ Bảy 09:00* → đúng phải sửa thành **Lê Văn Hùng, thứ Sáu 15:00** (**Edit**).
+3. **Task 3 (Lỗi #3 – Task ảo / Hallucination):** In 200 bộ tài liệu giấy (`confidence: low`) — cuộc họp đã chốt bỏ để gửi bản mềm qua QR → phải bấm **Bỏ qua (Reject)**.
+4. **Task 4 (Đúng):** Gửi thư mời chính thức cho diễn giả — Nguyễn Lan Anh, thứ Hai 10:00 → **Confirm (Lưu)**.
+5. **Task 5 (Lỗi #4 – Thiếu deadline):** Đặt nước uống, bánh nhẹ & lập bảng dự trù chi phí (`confidence: low`, `due_date_iso: null`) — lời thoại nói rõ *20:00 ngày mai* → phải bấm **Thêm hạn / Sửa** (**Edit**).
 
 ### 2.5. Thu số liệu sau khi test xong
 ```powershell
