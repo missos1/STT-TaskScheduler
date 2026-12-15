@@ -272,6 +272,19 @@ def _serialize_task(task) -> dict:
     }
 
 
+def _task_snapshot(task) -> dict:
+    """Ảnh chụp các trường của task để ghi vào nhật ký trước/sau khi sửa."""
+    if task is None:
+        return {}
+    return {
+        "task_description": task.task_description,
+        "assignee": task.assignee,
+        "due_date_iso": task.due_date_iso,
+        "priority": task.priority,
+        "status": task.status,
+    }
+
+
 def _serialize_entry(entry) -> dict:
     return {
         "id": f"seg_{entry.id:03d}",
@@ -556,6 +569,8 @@ async def close_room(session_id: str, payload: CloseRoomRequest):
 
     _room_status[session.session_id] = STATUS_PROCESSING
     db.update_session_status(session.session_id, STATUS_PROCESSING)
+    # Mốc bắt đầu xử lý — dùng để tính độ trễ đóng phòng -> có biên bản.
+    db.mark_session_closed(session.session_id)
 
     # Đóng kết nối sẽ ép cắt phần audio còn lại; chờ worker phiên âm xong
     # những câu cuối rồi mới chạy pipeline, nếu không biên bản có thể thiếu
@@ -567,7 +582,6 @@ async def close_room(session_id: str, payload: CloseRoomRequest):
             await asyncio.wait_for(_utterances.join(), timeout=20)
         except asyncio.TimeoutError:
             log.warning("Hết thời gian chờ phiên âm trực tiếp cho %s", session.session_id)
-
     log.info("Đóng phòng %s, bắt đầu tổng hợp", session.session_id)
 
     # Pipeline chay o thread rieng: model STT/LLM la thu vien dong bo, chay
@@ -619,6 +633,11 @@ def get_summary(session_id: str):
             "decisions": [],
             "tasks": [],
         }
+
+    # Ghi moc người dùng bắt đầu duyệt, để tính thời gian kiểm tra task
+    # (mục 8.2 của kế hoạch). Chỉ ghi một lần cho mỗi phiên.
+    if not any(event.action == "review_started" for event in db.get_task_events(session.session_id)):
+        db.log_task_event(session.session_id, "review_started")
 
     return {
         "session_id": session.session_id,
@@ -676,9 +695,19 @@ def patch_task(session_id: str, task_id: str, payload: UpdateTaskRequest):
             session.session_id, fields["assignee"]
         )
 
+    previous = db.get_task(tid)
     updated = db.update_task(tid, session_id=session.session_id, **fields)
     if updated is None:
         raise HTTPException(404, "Task not found")
+
+    # Nhật ký sửa task — correction rate lấy từ đây, không chỉ từ trạng thái cuối.
+    db.log_task_event(
+        session.session_id,
+        "edit",
+        task_id=tid,
+        before=_task_snapshot(previous),
+        after=_task_snapshot(updated),
+    )
 
     return _serialize_task(updated)
 
@@ -702,11 +731,11 @@ def confirm_tasks(session_id: str, payload: ConfirmTasksRequest):
             if fields.get(required) is None:
                 fields.pop(required, None)
 
+        previous = db.get_task(task_id)
         if "assignee" in fields and "assignee_user_id" not in fields:
             fields["assignee_user_id"] = db.resolve_assignee_user_id(
                 session.session_id, fields["assignee"]
             )
-
         updated = db.update_task(
             task_id,
             session_id=session.session_id,
@@ -716,6 +745,16 @@ def confirm_tasks(session_id: str, payload: ConfirmTasksRequest):
         if updated is None:
             results.append({"task_id": incoming.id, "target": None, "status": "not_found"})
             continue
+
+        # Ghi nhật ký: nếu người dùng sửa trường nào trước khi duyệt thì phải
+        # thấy được, để tính correction rate chứ không chỉ lưu trạng thái cuối.
+        db.log_task_event(
+            session.session_id,
+            "confirm",
+            task_id=task_id,
+            before=_task_snapshot(previous),
+            after=_task_snapshot(updated),
+        )
 
         confirmed += 1
         if not payload.targets:

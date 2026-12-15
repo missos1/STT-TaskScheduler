@@ -59,6 +59,37 @@ class TaskEntry(SQLModel, table=True):
     status: str = Field(default="draft")     # "draft" | "confirmed" | "synced"
     confidence: str = Field(default="medium")  # "low" | "medium" | "high"
 
+class TaskEvent(SQLModel, table=True):
+    """Nhật ký thao tác của người dùng trên task.
+
+    Cần cho các chỉ số HCI ở mục 8.2 của kế hoạch: correction rate (bao nhiêu
+    task bị sửa/từ chối) và thời gian kiểm tra (từ lúc mở biên bản đến lúc
+    duyệt xong). Chỉ lưu trạng thái cuối thì không tính được hai chỉ số này.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    session_id: str = Field(foreign_key="meetingsession.session_id", index=True)
+    task_id: Optional[int] = None
+    action: str  # review_started | confirm | reject | edit
+    before_json: str = Field(default="{}")
+    after_json: str = Field(default="{}")
+    at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class SessionMetric(SQLModel, table=True):
+    """Mốc thời gian và thời lượng xử lý của một phiên.
+
+    Tách thành bảng riêng thay vì thêm cột vào MeetingSession: bảng mới thì
+    create_all() tự tạo mà không cần xoá DB cũ.
+    """
+
+    session_id: str = Field(foreign_key="meetingsession.session_id", primary_key=True)
+    closed_at: Optional[str] = None
+    ready_at: Optional[str] = None
+    stt_ms: Optional[float] = None
+    llm_ms: Optional[float] = None
+
+
 class SessionParticipant(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     session_id: str = Field(foreign_key="meetingsession.session_id", index=True)
@@ -448,3 +479,75 @@ def update_task(
         db.commit()
         db.refresh(task)
         return task
+
+
+# --------------------------------------------------- nhat ky phuc vu danh gia
+def log_task_event(
+    session_id: str,
+    action: str,
+    task_id: Optional[int] = None,
+    before: Optional[dict] = None,
+    after: Optional[dict] = None,
+) -> TaskEvent:
+    event = TaskEvent(
+        session_id=session_id,
+        task_id=task_id,
+        action=action,
+        before_json=json.dumps(before or {}, ensure_ascii=False),
+        after_json=json.dumps(after or {}, ensure_ascii=False),
+    )
+    with Session(engine) as db:
+        db.add(event)
+        db.commit()
+        db.refresh(event)
+        return event
+
+
+def get_task_events(session_id: str) -> list[TaskEvent]:
+    query = (
+        select(TaskEvent)
+        .where(TaskEvent.session_id == session_id)
+        .order_by(TaskEvent.at)
+    )
+    with Session(engine) as db:
+        return db.exec(query).all()
+
+
+def _touch_metric(session_id: str) -> SessionMetric:
+    """Lay hoac tao dong SessionMetric cho phien."""
+    metric = None
+    with Session(engine) as db:
+        metric = db.get(SessionMetric, session_id)
+        if metric is None:
+            metric = SessionMetric(session_id=session_id)
+            db.add(metric)
+            db.commit()
+            db.refresh(metric)
+        return metric
+
+
+def mark_session_closed(session_id: str) -> None:
+    metric = _touch_metric(session_id)
+    metric.closed_at = datetime.now(timezone.utc).isoformat()
+    with Session(engine) as db:
+        db.add(metric)
+        db.commit()
+
+
+def mark_session_ready(
+    session_id: str, stt_ms: Optional[float] = None, llm_ms: Optional[float] = None
+) -> None:
+    metric = _touch_metric(session_id)
+    metric.ready_at = datetime.now(timezone.utc).isoformat()
+    if stt_ms is not None:
+        metric.stt_ms = stt_ms
+    if llm_ms is not None:
+        metric.llm_ms = llm_ms
+    with Session(engine) as db:
+        db.add(metric)
+        db.commit()
+
+
+def get_session_metric(session_id: str) -> Optional[SessionMetric]:
+    with Session(engine) as db:
+        return db.get(SessionMetric, session_id)
