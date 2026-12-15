@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { SYNC_TARGETS } from '../../constants/tasks'
+import { getAccessToken, refreshAccessToken } from '../../services/auth'
 import { confirmTasks } from '../../services/summaryApi'
 import { toConfirmPayload } from './taskFormat'
- 
+
 /**
  * Sticky footer: pick targets, then send every approved task in ONE call
  * to POST /tasks/confirm.
@@ -12,25 +13,66 @@ export default function SendTasksBar({ sessionId, tasks, pendingCount, onSent })
   const [targets, setTargets] = useState(['google_calendar'])
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState(null) // { kind: "ok" | "error", text }
- 
+
   const canSend = tasks.length > 0 && targets.length > 0 && !sending
- 
+
   // Add or remove one target id from the selected list.
   function toggleTarget(id) {
     setTargets((current) =>
       current.includes(id) ? current.filter((t) => t !== id) : [...current, id],
     )
   }
- 
+
   async function handleSend() {
     setSending(true)
     setMessage(null)
     try {
-      const response = await confirmTasks(sessionId, tasks.map(toConfirmPayload), targets)
+      const payload = tasks.map(toConfirmPayload)
+      const needsGoogle = targets.includes('google_calendar')
+      let googleAccessToken = needsGoogle ? await getAccessToken(true) : undefined
+
+      let response = await confirmTasks(sessionId, payload, targets, { googleAccessToken })
+
+      // Nếu Google access token hết hạn (401), xoá cache rồi xin token mới và thử lại 1 lần.
+      const calResults = response.results.filter((r) => r.target === 'google_calendar')
+      if (needsGoogle && calResults.some((r) => r.status === 'token_expired')) {
+        googleAccessToken = await refreshAccessToken(googleAccessToken)
+        response = await confirmTasks(sessionId, payload, targets, { googleAccessToken })
+      }
+
       onSent(response.results)
-      setMessage({ kind: 'ok', text: `Đã gửi ${response.synced_count} việc.` })
-    } catch {
-      setMessage({ kind: 'error', text: 'Gửi chưa được. Kiểm tra kết nối rồi thử lại.' })
+
+      const finalCal = response.results.filter((r) => r.target === 'google_calendar')
+      const syncedCount = finalCal.filter((r) => r.status === 'synced').length
+      const permDenied = finalCal.some((r) => r.status === 'permission_denied')
+      const failed = finalCal.find((r) => r.status === 'failed' || r.status === 'token_expired')
+
+      if (permDenied) {
+        setMessage({
+          kind: 'error',
+          text: 'Chưa có quyền Google Calendar. Hãy đăng xuất rồi đăng nhập lại để cấp quyền.',
+        })
+      } else if (failed && syncedCount === 0) {
+        setMessage({
+          kind: 'error',
+          text: `Không thể tạo lịch trên Google Calendar: ${failed.error || failed.status}`,
+        })
+      } else if (syncedCount > 0) {
+        setMessage({
+          kind: 'ok',
+          text: `Đã đồng bộ ${syncedCount} việc lên Google Calendar.`,
+        })
+      } else {
+        setMessage({
+          kind: 'ok',
+          text: `Đã lưu ${response.confirmed_count ?? tasks.length} việc (dịch vụ đã chọn chưa cấu hình).`,
+        })
+      }
+    } catch (err) {
+      setMessage({
+        kind: 'error',
+        text: err?.message || 'Gửi chưa được. Kiểm tra kết nối rồi thử lại.',
+      })
     } finally {
       setSending(false)
     }

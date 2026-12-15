@@ -3,28 +3,37 @@ from typing import Optional
 import json
 import uuid
 
-from sqlmodel import Field, Session, SQLModel, create_engine, select
+from sqlalchemy import event
+from sqlmodel import Field, Session, SQLModel, create_engine, delete, select
 
 from .config import (
     DATABASE_URL,
     DB_PATH,
+    OPEN_STATUSES,
     ROLE_PARTICIPANT,
     SRC_VOICE,
-    STATUS_ACTIVE,
     STATUS_READY,
+    STATUS_WAITING,
 )
 
 if DATABASE_URL.startswith("sqlite"):
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 engine = create_engine(DATABASE_URL, echo=False)
 
+if DATABASE_URL.startswith("sqlite"):
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragma(dbapi_conn, _conn_record):
+        cursor = dbapi_conn.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 class MeetingSession(SQLModel, table=True):
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     meet_code: Optional[str] = Field(default=None, index=True)
     title: Optional[str] = None # Được AI tạo sau khi xong cuộc họp
-    host_name: str
+    host_user_id: str = Field(foreign_key="user.user_id", index=True)
     host_token: str
-    status: str = Field(default=STATUS_ACTIVE)
+    status: str = Field(default=STATUS_WAITING)
     summary: Optional[str] = None
     decisions_json: str = Field(default="[]")
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
@@ -32,7 +41,7 @@ class MeetingSession(SQLModel, table=True):
 class TranscriptEntry(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     session_id: str = Field(foreign_key="meetingsession.session_id", index=True)
-    user_id: str # if google auth thi luu id google vao dau tot hon va tao bang user han hoi
+    user_id: str = Field(foreign_key="user.user_id", index=True)
     user_name: Optional[str] = None
     timestamp_ms: float
     text: str
@@ -42,10 +51,13 @@ class TaskEntry(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     session_id: str = Field(foreign_key="meetingsession.session_id", index=True)
     task_description: str
+    source_transcript_ids_json: str = Field(default="[]")  # vd: "[12, 13]"
     assignee: Optional[str] = None
+    assignee_user_id: Optional[str] = None
     due_date_iso: Optional[str] = None
     priority: str = Field(default="medium")  # "low" | "medium" | "high"
     status: str = Field(default="draft")     # "draft" | "confirmed" | "synced"
+    confidence: str = Field(default="medium")  # "low" | "medium" | "high"
 
 class TaskEvent(SQLModel, table=True):
     """Nhật ký thao tác của người dùng trên task.
@@ -81,31 +93,42 @@ class SessionMetric(SQLModel, table=True):
 class SessionParticipant(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     session_id: str = Field(foreign_key="meetingsession.session_id", index=True)
-    user_id: str
+    user_id: str = Field(foreign_key="user.user_id", index=True)
     # Can de ghi ten nguoi noi vao transcript sau khi phien ket thuc, luc do
     # ket noi WebSocket da dong va khong con biet ten nua.
-    user_name: Optional[str] = None
+
     # Thoi diem (ms, tinh tu luc tao phong) nhan duoc frame audio dau tien.
     # Nguoi vao muon thi file WAV cua ho bat dau tre hon; neu khong cong offset
     # nay, moi cau cua ho se bi danh dau som hon thuc te.
     start_offset_ms: float = Field(default=0.0)
     role: str = Field(default=ROLE_PARTICIPANT)
+    
+class User(SQLModel, table=True):
+    user_id: str = Field(default=None, primary_key=True)
+    user_name: Optional[str] = None
+    email: str
 
 def init_db() -> None:
     """Create all SQLite tables if they don't exist yet."""
     SQLModel.metadata.create_all(engine)
 
+def get_user(user_id : str,):
+    with Session(engine) as db:
+        return db.get(User, user_id)
 
 def create_session(
-    host_name: str,
+    host_user_id: str,
     host_token: str,
     meet_code: Optional[str] = None,
+    title: Optional[str] = None,
 ) -> MeetingSession:
-    """Insert a new active MeetingSession and return it."""
+    """Insert a new MeetingSession in waiting state and return it."""
     session = MeetingSession(
         meet_code=meet_code,
-        host_name=host_name,
+        title=title,
+        host_user_id=host_user_id,
         host_token=host_token,
+        status=STATUS_WAITING,
     )
     
     with Session(engine) as db:
@@ -116,22 +139,14 @@ def create_session(
 
 
 def get_active_session_by_code(meet_code: str) -> Optional[MeetingSession]:
-    """Find the currently active session for a given Google Meet code."""
+    """Find the currently open (waiting/recording) session for a given Google Meet code."""
     query = select(MeetingSession).where(
         MeetingSession.meet_code == meet_code,
-        MeetingSession.status == STATUS_ACTIVE,
+        MeetingSession.status.in_(OPEN_STATUSES),
     )
     
     with Session(engine) as db:
         return db.exec(query).first() 
-
-def get_session(session_id: str) -> Optional[MeetingSession]:
-    query = select(MeetingSession).where(
-            MeetingSession.session_id == session_id,
-    )
-    
-    with Session(engine) as db:
-        return db.exec(query).first()
 
 
 def update_session_status(session_id: str, new_status: str) -> Optional[MeetingSession]:
@@ -146,6 +161,20 @@ def update_session_status(session_id: str, new_status: str) -> Optional[MeetingS
         db.commit()
         db.refresh(session)
         return session
+
+
+def delete_session(session_id: str) -> bool:
+    """Xoa phien va cac ban ghi lien quan (dung khi dong phong luc chua bat dau ghi)."""
+    with Session(engine) as db:
+        session = db.get(MeetingSession, session_id)
+        if not session:
+            return False
+        db.exec(delete(SessionParticipant).where(SessionParticipant.session_id == session_id))
+        db.exec(delete(TranscriptEntry).where(TranscriptEntry.session_id == session_id))
+        db.exec(delete(TaskEntry).where(TaskEntry.session_id == session_id))
+        db.delete(session)
+        db.commit()
+        return True
 
 def add_transcript_entry(
     session_id: str,
@@ -183,6 +212,53 @@ def get_transcript(session_id: str) -> list[TranscriptEntry]:
         return db.exec(query).all()
 
 
+def _match_assignee_user_id(
+    participants: list[tuple[SessionParticipant, Optional[User]]],
+    assignee: Optional[str],
+) -> Optional[str]:
+    """Khớp tên người phụ trách với 1 thành viên trong phòng họp (nếu khớp duy nhất)."""
+    needle = (assignee or "").strip().casefold()
+    if not needle:
+        return None
+
+    for participant, user in participants:
+        candidates = [
+            (user.user_name if user else None),
+            (user.email if user else None),
+            participant.user_id,
+        ]
+        if any((c or "").strip().casefold() == needle for c in candidates):
+            return participant.user_id
+
+    token_matches: list[str] = []
+    for participant, user in participants:
+        full_name = (user.user_name if user else "") or ""
+        tokens = [t.casefold() for t in full_name.split()]
+        if needle in tokens or needle in full_name.casefold():
+            token_matches.append(participant.user_id)
+
+    if len(token_matches) == 1:
+        return token_matches[0]
+    return None
+
+
+def resolve_assignee_user_id(session_id: str, assignee: Optional[str]) -> Optional[str]:
+    """Tra user_id của người phụ trách dựa trên danh sách thành viên trong phiên."""
+    return _match_assignee_user_id(get_participants(session_id), assignee)
+
+
+def get_assignee_email(session_id: str, task: TaskEntry) -> Optional[str]:
+    """Lấy email Google của người phụ trách để mời vào sự kiện Google Calendar."""
+    user_id = getattr(task, "assignee_user_id", None)
+    if not user_id and task.assignee:
+        user_id = resolve_assignee_user_id(session_id, task.assignee)
+    if not user_id:
+        return None
+    user = get_user(user_id)
+    email = (user.email if user else "") or ""
+    return email.strip() or None
+
+
 def save_summary_and_tasks(
     session_id: str,
     summary: str,
@@ -190,6 +266,8 @@ def save_summary_and_tasks(
     tasks: list[dict],
 ) -> None:
     """Save LLM output (summary, decisions, and draft tasks) for a session."""
+    participants = get_participants(session_id)
+
     with Session(engine) as db:
         session = db.get(MeetingSession, session_id)
         if not session:
@@ -199,13 +277,33 @@ def save_summary_and_tasks(
         session.decisions_json = json.dumps(decisions, ensure_ascii=False)
         session.status = STATUS_READY
         
+        valid_transcript_ids = set(
+            db.exec(
+                select(TranscriptEntry.id).where(TranscriptEntry.session_id == session_id)
+            ).all()
+        )
+
         for task in tasks:
+            raw_ids = task.get("source_transcript_ids") or []
+            clean_ids: list[int] = []
+            for tid in raw_ids:
+                if isinstance(tid, int) and tid in valid_transcript_ids and tid not in clean_ids:
+                    clean_ids.append(tid)
+
+            assignee = task.get("assignee")
+            assignee_user_id = task.get("assignee_user_id") or _match_assignee_user_id(
+                participants, assignee
+            )
+
             db.add(TaskEntry(
                 session_id=session_id,
                 task_description=task["task_description"],
-                assignee=task["assignee"],
+                source_transcript_ids_json=json.dumps(clean_ids),
+                assignee=assignee,
+                assignee_user_id=assignee_user_id,
                 due_date_iso=task.get("due_date_iso"),
                 priority=task.get("priority", "medium"),
+                confidence=task.get("confidence", "medium"),
             ))
         
         db.commit()
@@ -226,6 +324,17 @@ def get_session(session_id: str) -> Optional[MeetingSession]:
         return db.get(MeetingSession, session_id)
 
 
+def get_sessions_by_status(status: str) -> list[MeetingSession]:
+    """Tra ve tat ca cac phien dang o mot trang thai cu the (vd: processing)."""
+    query = (
+        select(MeetingSession)
+        .where(MeetingSession.status == status)
+        .order_by(MeetingSession.created_at)
+    )
+    with Session(engine) as db:
+        return db.exec(query).all()
+
+
 def get_latest_session_by_code(meet_code: str) -> Optional[MeetingSession]:
     """Phien moi nhat cua mot ma Meet, bat ke trang thai.
 
@@ -240,14 +349,33 @@ def get_latest_session_by_code(meet_code: str) -> Optional[MeetingSession]:
     with Session(engine) as db:
         return db.exec(query).first()
 
+def upsert_user(
+    user_id: str,
+    user_name: str,
+    email: str
+) -> User:
+        
+    query = select(User).where(
+        User.user_id == user_id
+    )
+    with Session(engine) as db:
+        user = db.exec(query).first()
+        if user:
+            user.user_name = user_name
+            user.email = email
+        else :
+            user = User(user_id=user_id, user_name=user_name, email=email)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        return user
 
 def upsert_participant(
     session_id: str,
     user_id: str,
-    user_name: Optional[str] = None,
-    role: str = ROLE_PARTICIPANT,
+    role: Optional[str] = None,
 ) -> SessionParticipant:
-    """Ghi nhan mot nguoi tham gia; goi lai thi cap nhat ten/vai tro."""
+    """Ghi nhan mot nguoi tham gia; giu nguyen role cu neu khong truyen role moi."""
     query = select(SessionParticipant).where(
         SessionParticipant.session_id == session_id,
         SessionParticipant.user_id == user_id,
@@ -255,13 +383,13 @@ def upsert_participant(
     with Session(engine) as db:
         row = db.exec(query).first()
         if row is not None:
-            if user_name:
-                row.user_name = user_name
             if role:
                 row.role = role
         else:
             row = SessionParticipant(
-                session_id=session_id, user_id=user_id, user_name=user_name, role=role
+                session_id=session_id,
+                user_id=user_id,
+                role=role or ROLE_PARTICIPANT,
             )
         db.add(row)
         db.commit()
@@ -269,8 +397,30 @@ def upsert_participant(
         return row
 
 
-def get_participants(session_id: str) -> list[SessionParticipant]:
-    query = select(SessionParticipant).where(SessionParticipant.session_id == session_id)
+def get_participants(session_id: str) ->  list[tuple[SessionParticipant, Optional[User]]]:
+    query = (
+        select(SessionParticipant, User)
+        .where(SessionParticipant.session_id == session_id)
+        .join(User, SessionParticipant.user_id == User.user_id, isouter=True)
+    )
+    with Session(engine) as db:
+        return db.exec(query).all()
+
+
+def get_user_sessions(
+    user_id: str, limit: int = 20
+) -> list[tuple[MeetingSession, SessionParticipant]]:
+    """Tra ve cac phien gan day ma nguoi dung da tham gia (moi nhat truoc)."""
+    query = (
+        select(MeetingSession, SessionParticipant)
+        .join(
+            SessionParticipant,
+            SessionParticipant.session_id == MeetingSession.session_id,
+        )
+        .where(SessionParticipant.user_id == user_id)
+        .order_by(MeetingSession.created_at.desc())
+        .limit(limit)
+    )
     with Session(engine) as db:
         return db.exec(query).all()
 
@@ -299,14 +449,18 @@ def get_task(task_id: int) -> Optional[TaskEntry]:
         return db.get(TaskEntry, task_id)
 
 
-def update_task(task_id: int, **fields) -> Optional[TaskEntry]:
+def update_task(
+    task_id: int, session_id: Optional[str] = None, **fields
+) -> Optional[TaskEntry]:
     """Cap nhat mot task; cho phep gan None cho cac truong nullable."""
     with Session(engine) as db:
         task = db.get(TaskEntry, task_id)
         if task is None:
             return None
+        if session_id is not None and task.session_id != session_id:
+            return None
         for key, value in fields.items():
-            if hasattr(task, key):
+            if key not in ("id", "session_id") and hasattr(task, key):
                 setattr(task, key, value)
         db.add(task)
         db.commit()

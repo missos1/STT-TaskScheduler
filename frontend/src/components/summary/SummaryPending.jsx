@@ -16,7 +16,7 @@ export default function SummaryPending({ status, error, onRetry }) {
   }
  
   // Room still open: the summary only exists after the host closes it.
-  if (status === 'active') {
+  if (status === 'waiting' || status === 'recording') {
     return (
       <p className="px-5 py-6 text-[15px] leading-relaxed">
         Cuộc họp chưa kết thúc. Tóm tắt sẽ có khi chủ trì bấm kết thúc.

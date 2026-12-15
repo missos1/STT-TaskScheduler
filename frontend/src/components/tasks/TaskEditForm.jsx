@@ -11,13 +11,23 @@ const fieldClass =
  * written back until the user presses "Lưu".
  * Props: task, onSave(fields), onCancel()
  */
-export default function TaskEditForm({ task, onSave, onCancel, meetingTimeIso }) {
+export default function TaskEditForm({ task, participants = [], onSave, onCancel, meetingTimeIso }) {
   const initialDueInput = isoToInputValue(task.due_date_iso)
 
   const [description, setDescription] = useState(task.task_description)
   const [assignee, setAssignee] = useState(task.assignee ?? '')
   const [dueInput, setDueInput] = useState(initialDueInput)
   const [priority, setPriority] = useState(task.priority)
+
+  const normalizedAssignee = assignee.trim().toLowerCase()
+  const matchedParticipant = normalizedAssignee
+    ? participants.find(
+        (p) =>
+          (p.user_name || '').trim().toLowerCase() === normalizedAssignee ||
+          (p.email || '').trim().toLowerCase() === normalizedAssignee ||
+          (p.user_id || '').trim().toLowerCase() === normalizedAssignee,
+      )
+    : null
 
   const chosenDueIso = dueInput === initialDueInput
     ? task.due_date_iso
@@ -32,9 +42,10 @@ export default function TaskEditForm({ task, onSave, onCancel, meetingTimeIso })
     onSave({
       task_description: description.trim(),
       assignee: assignee.trim() || null, // empty -> "unknown" like the API
+      assignee_user_id: matchedParticipant?.user_id ?? null,
       // Untouched date -> keep the server's exact ISO string (and its offset).
       due_date_iso: chosenDueIso,
-      priority: priority
+      priority: priority,
     })
   }
 
@@ -53,10 +64,25 @@ export default function TaskEditForm({ task, onSave, onCancel, meetingTimeIso })
         Ai làm
         <input
           className={fieldClass}
+          list={`participants-${task.id}`}
           value={assignee}
-          placeholder="Để trống nếu chưa rõ"
+          placeholder="Chọn thành viên hoặc nhập tên"
           onChange={(e) => setAssignee(e.target.value)}
         />
+        {participants.length > 0 && (
+          <datalist id={`participants-${task.id}`}>
+            {participants.map((p) => (
+              <option key={p.user_id} value={p.user_name}>
+                {p.email || ''}
+              </option>
+            ))}
+          </datalist>
+        )}
+        {matchedParticipant?.email && (
+          <span className="text-xs text-ok">
+            Sẽ mời lịch tới: {matchedParticipant.email}
+          </span>
+        )}
       </label>
 
       <label className="flex flex-col gap-1 text-[13px] text-muted">

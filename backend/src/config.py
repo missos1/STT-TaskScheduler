@@ -14,10 +14,12 @@ DATABASE_URL = os.getenv("DATABASE_URL") or f"sqlite:///{DB_PATH}"
 MAX_RESPONSE_TOKEN = int(os.getenv("MAX_RESPONSE_TOKEN") or 4096)
 
 # Meeting session statuses
-STATUS_ACTIVE = "active"
+STATUS_WAITING = "waiting"
+STATUS_RECORDING = "recording"
 STATUS_PROCESSING = "processing"
 STATUS_READY = "ready"
-STATUS_CLOSED = "closed"
+
+OPEN_STATUSES = (STATUS_WAITING, STATUS_RECORDING)
 
 # Transcript entry sources
 SRC_VOICE = "voice"

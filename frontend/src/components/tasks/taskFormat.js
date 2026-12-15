@@ -62,6 +62,7 @@ export function toConfirmPayload(task) {
     id: task.id,
     task_description: task.task_description,
     assignee: task.assignee,
+    assignee_user_id: task.assignee_user_id ?? null,
     due_date_iso: task.due_date_iso,
     priority: task.priority,
   }
