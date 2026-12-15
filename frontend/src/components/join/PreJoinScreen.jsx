@@ -30,8 +30,13 @@ export default function PreJoinScreen({ sessionId, userId, defaultName = 'Hoàng
     setJoining(true)
     setError('')
     try {
-      await joinRoom(sessionId, { userId, userName: name.trim() })
-      onEnter?.({ name: name.trim(), deviceId, title: room?.title || '' })
+      const joined = await joinRoom(sessionId, { userId, userName: name.trim() })
+      onEnter?.({
+        name: name.trim(),
+        deviceId,
+        title: room?.title || '',
+        expectedMeetCode: joined?.meet_code || room?.meet_code || '',
+      })
     } catch (e) {
       setError(e.message || 'Không vào được phòng')
       setJoining(false)

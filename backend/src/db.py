@@ -132,6 +132,19 @@ def update_session_status(session_id: str, new_status: str) -> Optional[MeetingS
         return session
 
 
+def update_session_meet_code(session_id: str, meet_code: str) -> Optional[MeetingSession]:
+    with Session(engine) as db:
+        session = db.get(MeetingSession, session_id)
+        if not session:
+            return None
+
+        session.meet_code = meet_code
+        db.add(session)
+        db.commit()
+        db.refresh(session)
+        return session
+
+
 def delete_session(session_id: str) -> bool:
     """Xoa phien va cac ban ghi lien quan (dung khi dong phong luc chua bat dau ghi)."""
     with Session(engine) as db:

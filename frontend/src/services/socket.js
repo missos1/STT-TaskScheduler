@@ -10,14 +10,15 @@ export function buildFrame(pcmBuffer, timestampMs) {
   return out
 }
 
-export async function connect({ code, userId, userName, onOpen, onClose, onError, onMessage }) {
+export async function connect({ code, userId, userName, meetCode, onOpen, onClose, onError, onMessage }) {
   disconnect()
   const addr = await getServerAddress()
   const secure = !/^(localhost|\d+\.\d+\.\d+\.\d+)(:\d+)?$/.test(addr)
   const proto = secure ? 'wss' : 'ws'
   const url =
     `${proto}://${addr}/ws/meet/${encodeURIComponent(code)}` +
-    `?user_id=${encodeURIComponent(userId)}&user_name=${encodeURIComponent(userName)}`
+    `?user_id=${encodeURIComponent(userId)}&user_name=${encodeURIComponent(userName)}` +
+    (meetCode ? `&meet_code=${encodeURIComponent(meetCode)}` : '')
   console.log('[WS] connecting to', url)
 
   const sock = new WebSocket(url)

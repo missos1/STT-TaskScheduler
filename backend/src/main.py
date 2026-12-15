@@ -55,6 +55,14 @@ app.add_middleware(
 SAMPLE_RATE = 16000
 FRAME_HEADER = 8  # float64 timestamp ms, little-endian
 TASK_ID_RE = re.compile(r"^task_(\d+)$")
+MEET_CODE_RE = re.compile(r"^[a-z]{3}-[a-z]{4}-[a-z]{3}$")
+
+
+def _normalize_meet_code(raw: Optional[str]) -> Optional[str]:
+    code = (raw or "").strip().lower()
+    if MEET_CODE_RE.match(code):
+        return code
+    return None
 
 # Ket noi dang song theo phien: session_id -> user_id -> _Peer
 _peers: Dict[str, Dict[str, "_Peer"]] = {}
@@ -198,6 +206,12 @@ class CloseRoomRequest(BaseModel):
     host_user_id: str
     host_token: str
 
+
+class SetMeetCodeRequest(BaseModel):
+    host_user_id: str
+    host_token: str
+    meet_code: str
+
 class TaskPayload(BaseModel):
     id: str
     task_description: Optional[str] = None
@@ -291,6 +305,7 @@ def _build_room_state(
         "session_id": session.session_id,
         "status": status_override or session.status,
         "title": session.title,
+        "meet_code": session.meet_code,
         "host_user_id": session.host_user_id,
         "host_name": host_user.user_name if host_user else session.host_user_id,
         "participants": [
@@ -382,7 +397,7 @@ def create_room(payload: CreateRoomRequest):
     host_user_id = (payload.host_user_id or "").strip()
     host_name = (payload.host_name or "").strip()
     title = (payload.title or "").strip() or None
-    meet_code = (payload.meet_code or "").strip() or None
+    meet_code = _normalize_meet_code(payload.meet_code)
     if not host_user_id:
         raise HTTPException(400, "host_user_id is required")
     if not db.get_user(host_user_id):
@@ -422,6 +437,7 @@ def check_room(session_id: str):
         "active": session.status in OPEN_STATUSES,
         "status": session.status,
         "title": session.title,
+        "meet_code": session.meet_code,
         "host_user_id": session.host_user_id,
         "host_name": host_user.user_name if host_user else "Host",
         "participants": [
@@ -456,11 +472,56 @@ async def join_room(session_id: str, payload: JoinRoomRequest):
         "user_id": user_id,
         "user_name": user_name,
         "status": session.status,
+        "meet_code": session.meet_code,
         "participants": [
             _serialize_participant(p, u, online=(p.user_id in online_ids))
             for p, u in db.get_participants(session.session_id)
         ],
     }
+
+
+@app.patch("/api/rooms/{session_id}/meet-code", status_code=200)
+async def set_room_meet_code(session_id: str, payload: SetMeetCodeRequest):
+    """Chủ trì gắn mã phòng Google Meet (xxx-xxxx-xxx) vào phiên để đối chiếu thành viên."""
+    sid = (session_id or "").strip()
+    session = db.get_session(sid)
+    if session is None:
+        raise HTTPException(404, "Room not found")
+
+    if (
+        not payload.host_token
+        or payload.host_user_id != session.host_user_id
+        or not secrets.compare_digest(session.host_token, payload.host_token)
+    ):
+        raise HTTPException(403, "Invalid host token")
+
+    code = _normalize_meet_code(payload.meet_code)
+    if not code:
+        raise HTTPException(400, "Invalid Google Meet code")
+
+    db.update_session_meet_code(session.session_id, code)
+
+    # Ngắt các thành viên đã lỡ kết nối từ phòng Google Meet khác.
+    for uid, peer in list(_peers.get(session.session_id, {}).items()):
+        if uid == session.host_user_id:
+            continue
+        if getattr(peer, "meet_code", None) != code and peer.ws is not None:
+            try:
+                await peer.ws.send_json(
+                    {
+                        "type": "error",
+                        "code": "meet_code_mismatch",
+                        "expected_meet_code": code,
+                        "message": "Bạn đang không ở đúng phòng Google Meet của chủ trì.",
+                    }
+                )
+                await peer.ws.close(code=4005)
+            except Exception:  # noqa: BLE001
+                pass
+
+    await _broadcast_room_state(session.session_id)
+    log.info("Gắn mã Google Meet %s cho phiên %s", code, session.session_id)
+    return {"session_id": session.session_id, "meet_code": code}
 
 
 @app.post("/api/rooms/{session_id}/start", status_code=200)
@@ -730,10 +791,12 @@ async def ws_meet(
     session_id: str,
     user_id: str = Query("", alias="user_id"),
     user_name: str = Query("", alias="user_name"),
+    meet_code: str = Query("", alias="meet_code"),
 ):
     sid = (session_id or "").strip()
     user_id = (user_id or "").strip()
     user_name = (user_name or "").strip() or user_id
+    client_meet_code = _normalize_meet_code(meet_code)
 
     await websocket.accept()
 
@@ -760,6 +823,19 @@ async def ws_meet(
         await websocket.close(code=4003)
         return
 
+    session_meet_code = _normalize_meet_code(session.meet_code)
+    if session_meet_code and client_meet_code != session_meet_code:
+        await websocket.send_json(
+            {
+                "type": "error",
+                "code": "meet_code_mismatch",
+                "expected_meet_code": session_meet_code,
+                "message": "Bạn đang không ở đúng phòng Google Meet của chủ trì.",
+            }
+        )
+        await websocket.close(code=4005)
+        return
+
     db.upsert_participant(session.session_id, user_id)
 
     bucket = _peers.setdefault(session.session_id, {})
@@ -771,6 +847,7 @@ async def ws_meet(
             pass
 
     peer = _Peer(session, user_id, user_name)
+    peer.meet_code = client_meet_code
     peer.ws = websocket
     bucket[user_id] = peer
     _room_status[session.session_id] = session.status

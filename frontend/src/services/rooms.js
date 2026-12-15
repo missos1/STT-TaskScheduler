@@ -43,6 +43,13 @@ export const joinRoom = (sessionId, { userId, userName }) =>
     user_name: userName,
   })
 
+export const setRoomMeetCode = (sessionId, { hostUserId, hostToken, meetCode }) =>
+  request('PATCH', `/api/rooms/${encodeURIComponent(sessionId)}/meet-code`, {
+    host_user_id: hostUserId,
+    host_token: hostToken,
+    meet_code: meetCode,
+  })
+
 export const startRoom = (sessionId, { hostUserId, hostToken }) =>
   request('POST', `/api/rooms/${encodeURIComponent(sessionId)}/start`, {
     host_user_id: hostUserId,

@@ -5,10 +5,15 @@ chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
 
 const STORAGE_KEY = 'activeMeeting'
 const POPUP_PATH = 'meeting-popup.html'
-const MEET_ROOM_URL_RE = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(\/|\?|#|$)/i
+const MEET_ROOM_URL_RE = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:[/?#]|$)/i
+
+function extractMeetCode(url) {
+  const m = typeof url === 'string' ? url.match(MEET_ROOM_URL_RE) : null
+  return m ? m[1].toLowerCase() : ''
+}
 
 function isMeetRoomUrl(url) {
-  return typeof url === 'string' && MEET_ROOM_URL_RE.test(url)
+  return Boolean(extractMeetCode(url))
 }
 
 async function readStoredMeeting() {
@@ -68,6 +73,8 @@ async function openMeetingPopup(payload) {
     title: payload.title || '',
     userId: payload.userId || '',
     meetingTabId: payload.meetingTabId ?? null,
+    meetCode: payload.meetCode || '',
+    expectedMeetCode: payload.expectedMeetCode || '',
     meetMuted: typeof payload.meetMuted === 'boolean' ? payload.meetMuted : null,
     meetInCall: typeof payload.meetInCall === 'boolean' ? payload.meetInCall : null,
     meetWasInCall: Boolean(payload.meetWasInCall || payload.meetInCall === true),
@@ -227,12 +234,13 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (!meeting || meeting.meetingTabId == null || meeting.meetingTabId !== tabId) return
 
   const url = changeInfo.url || tab?.url || ''
-  if (changeInfo.url && !isMeetRoomUrl(url)) {
+  const nextCode = extractMeetCode(url)
+  if (changeInfo.url && (!nextCode || (meeting.meetCode && nextCode !== meeting.meetCode))) {
     await applyMeetState(tabId, { muted: null, inCall: false, forceWasInCall: true })
     return
   }
 
-  if (changeInfo.status === 'complete' && isMeetRoomUrl(url)) {
+  if (changeInfo.status === 'complete' && nextCode && (!meeting.meetCode || nextCode === meeting.meetCode)) {
     await syncMeetState(tabId)
   }
 })

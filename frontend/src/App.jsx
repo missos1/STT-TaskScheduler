@@ -157,6 +157,7 @@ export default function App() {
                 deviceId: info.deviceId,
                 displayName: info.name,
                 title: info.title || '',
+                expectedMeetCode: info.expectedMeetCode || '',
                 userId: user.id,
               },
               'waiting',

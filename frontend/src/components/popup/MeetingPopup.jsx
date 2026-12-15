@@ -6,16 +6,22 @@ import {
   syncMeetState,
   updateActiveMeeting,
 } from '../../services/popup'
-import { closeRoom, startRoom } from '../../services/rooms'
+import { checkRoom, closeRoom, setRoomMeetCode, startRoom } from '../../services/rooms'
 import { connect, disconnect, sendLeave } from '../../services/socket'
 import HostWaitingRoom from '../host/HostWaitingRoom'
 import WaitingRoom from '../join/WaitingRoom'
 import RecordingScreen from '../transcript/RecordingScreen'
 
-// Chỉ ghi âm khi có một tab Google Meet đang mở: đó là "nguồn" của cuộc họp.
+// Chỉ ghi âm khi có một tab phòng Google Meet thật (https://meet.google.com/xxx-xxxx-xxx).
 const MEET_URL_PATTERN = 'https://meet.google.com/*'
+const MEET_ROOM_URL_RE = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:[/?#]|$)/i
 const NO_TAB_SECONDS = 6
 const LEAVE_GRACE_SECONDS = 10
+
+const extractMeetCode = (url) => {
+  const m = typeof url === 'string' ? url.match(MEET_ROOM_URL_RE) : null
+  return m ? m[1].toLowerCase() : ''
+}
 
 const pad = (n) => String(n).padStart(2, '0')
 const fmtClock = (timestampMs) => {
@@ -31,9 +37,11 @@ export default function MeetingPopup() {
   const [leaveDismissed, setLeaveDismissed] = useState(false)
   const [leaveCountdown, setLeaveCountdown] = useState(LEAVE_GRACE_SECONDS)
   const [loaded, setLoaded] = useState(false)
-  // checking -> none | confirm -> ready
+  // checking -> none | mismatch | confirm -> ready
   const [tabCheck, setTabCheck] = useState('checking')
   const [meetTabs, setMeetTabs] = useState([])
+  const [expectedMeetCode, setExpectedMeetCode] = useState('')
+  const [recheckTick, setRecheckTick] = useState(0)
   const [tabError, setTabError] = useState('')
   const [countdown, setCountdown] = useState(NO_TAB_SECONDS)
   const [roomState, setRoomState] = useState(null)
@@ -87,39 +95,71 @@ export default function MeetingPopup() {
     window.close()
   }, [])
 
-  // Bước 1: kiểm tra tab Google Meet trước khi làm bất cứ điều gì.
+  // Bước 1: kiểm tra tab phòng Google Meet (đúng mã xxx-xxxx-xxx) và đối chiếu với chủ trì.
   useEffect(() => {
     if (!meeting) return undefined
     let cancelled = false
 
-    chrome.tabs
-      .query({ url: MEET_URL_PATTERN })
-      .then((tabs) => {
+    async function inspectMeetTabs() {
+      let requiredCode = meeting.isHost ? '' : (meeting.expectedMeetCode || '').toLowerCase()
+      if (!meeting.isHost) {
+        try {
+          const room = await checkRoom(meeting.sessionId)
+          if (cancelled) return
+          if (room?.meet_code) requiredCode = String(room.meet_code).toLowerCase()
+        } catch {
+          /* giữ nguyên requiredCode đã biết nếu không gọi được checkRoom */
+        }
+      }
+      if (cancelled) return
+      setExpectedMeetCode(requiredCode)
+
+      try {
+        const tabs = await chrome.tabs.query({ url: MEET_URL_PATTERN })
         if (cancelled) return
-        const list = (tabs || []).filter((tab) => tab.id != null)
+        // Chỉ nhận tab có đúng mã phòng Meet (bỏ trang chủ meet.google.com/, /landing, /new...).
+        const roomTabs = (tabs || []).filter((tab) => tab.id != null && Boolean(extractMeetCode(tab.url)))
+        const matchingTabs = requiredCode
+          ? roomTabs.filter((tab) => extractMeetCode(tab.url) === requiredCode)
+          : roomTabs
+
         const savedId = meeting.meetingTabId
-        // Tab đã chọn trước đó vẫn còn mở -> dùng luôn.
-        if (savedId != null && list.some((tab) => tab.id === savedId)) {
+        const savedTab = savedId != null ? matchingTabs.find((tab) => tab.id === savedId) : null
+        // Tab đã chọn trước đó vẫn còn mở đúng phòng -> dùng luôn.
+        if (savedTab) {
+          const savedCode = extractMeetCode(savedTab.url)
+          if (savedCode && meeting.meetCode !== savedCode) {
+            setMeeting((m) => (m ? { ...m, meetCode: savedCode } : m))
+          }
           setTabCheck('ready')
           return
         }
-        if (list.length === 0) {
-          setTabCheck('none')
+
+        if (matchingTabs.length === 0) {
+          setMeetTabs([])
+          setTabCheck(requiredCode ? 'mismatch' : 'none')
           return
         }
-        setMeetTabs(list)
+
+        setMeetTabs(matchingTabs)
         setTabCheck('confirm')
-      })
-      .catch(() => {
+      } catch {
         if (cancelled) return
-        // Không đọc được danh sách tab: chỉ chạy tiếp khi đã lưu tab từ trước.
-        setTabCheck(meeting.meetingTabId != null ? 'ready' : 'none')
-      })
+        // Không đọc được danh sách tab: chỉ chạy tiếp khi đã lưu tab hợp lệ từ trước.
+        const savedOk =
+          meeting.meetingTabId != null &&
+          Boolean(meeting.meetCode) &&
+          (!requiredCode || meeting.meetCode === requiredCode)
+        setTabCheck(savedOk ? 'ready' : requiredCode ? 'mismatch' : 'none')
+      }
+    }
+
+    inspectMeetTabs()
 
     return () => {
       cancelled = true
     }
-  }, [meeting])
+  }, [meeting, recheckTick])
 
   // Không có tab Meet: host xoá phòng chờ cho đỡ rác DB, rồi đóng cửa sổ.
   const closeWithoutTab = useCallback(async () => {
@@ -151,12 +191,29 @@ export default function MeetingPopup() {
     return () => clearTimeout(timer)
   }, [tabCheck, countdown, closeWithoutTab])
 
-  // Người dùng xác nhận tab Meet -> lưu meetingTabId để background theo dõi.
+  // Người dùng xác nhận tab Meet -> lưu meetingTabId & mã phòng Meet để đối chiếu.
   const confirmMeetTab = async (tab) => {
     setTabError('')
+    const code = extractMeetCode(tab.url)
+    if (!code) {
+      setTabError('Tab này không phải phòng Google Meet hợp lệ (cần dạng meet.google.com/xxx-xxxx-xxx).')
+      return
+    }
+    if (!meeting.isHost && expectedMeetCode && code !== expectedMeetCode) {
+      setTabError(`Tab này (${code}) không khớp phòng Google Meet của chủ trì (${expectedMeetCode}).`)
+      return
+    }
     try {
+      if (meeting.isHost && meeting.hostToken) {
+        await setRoomMeetCode(meeting.sessionId, {
+          hostUserId: meeting.userId,
+          hostToken: meeting.hostToken,
+          meetCode: code,
+        })
+      }
       const res = await updateActiveMeeting({
         meetingTabId: tab.id,
+        meetCode: code,
         meetTitle: tab.title || '',
         meetUrl: tab.url || '',
       })
@@ -168,7 +225,7 @@ export default function MeetingPopup() {
         setMeetInCall(res.meeting.meetInCall)
         if (res.meeting.meetInCall) setMeetWasInCall(true)
       }
-      setMeeting((m) => (m ? { ...m, meetingTabId: tab.id } : m))
+      setMeeting((m) => (m ? { ...m, meetingTabId: tab.id, meetCode: code } : m))
       setTabCheck('ready')
     } catch (e) {
       setTabError(e?.message || 'Không xác nhận được tab')
@@ -183,6 +240,7 @@ export default function MeetingPopup() {
       code: meeting.sessionId,
       userId: meeting.userId,
       userName: meeting.displayName,
+      meetCode: meeting.meetCode || '',
       onOpen: () => setWsState('đã kết nối'),
       onClose: () => setWsState('mất kết nối'),
       onError: (msg) => setWsState(msg),
@@ -205,6 +263,10 @@ export default function MeetingPopup() {
             finish()
           } else if (msg.type === 'error' && msg.code === 'room_closed') {
             finish()
+          } else if (msg.type === 'error' && msg.code === 'meet_code_mismatch') {
+            disconnect()
+            if (msg.expected_meet_code) setExpectedMeetCode(String(msg.expected_meet_code).toLowerCase())
+            setTabCheck('mismatch')
           } else if (msg.type === 'transcript_history' && Array.isArray(msg.entries)) {
             setLines(
               msg.entries.map((e) => ({
@@ -353,7 +415,7 @@ export default function MeetingPopup() {
   if (tabCheck === 'none') {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-stone-50 p-6 text-center text-stone-700">
-        <p className="text-base font-semibold">Không tìm thấy tab Google Meet nào đang mở.</p>
+        <p className="text-base font-semibold">Không tìm thấy phòng Google Meet nào đang mở.</p>
         <p className="text-sm text-stone-500">
           {meeting.isHost
             ? 'Phòng chờ sẽ bị xoá và cửa sổ này tự đóng'
@@ -361,7 +423,7 @@ export default function MeetingPopup() {
           sau {countdown} giây.
         </p>
         <p className="text-xs text-stone-400">
-          Mở meet.google.com, vào phòng họp rồi bấm lại biểu tượng tiện ích.
+          Vào đúng phòng họp (dạng meet.google.com/xxx-xxxx-xxx) rồi bấm lại biểu tượng tiện ích.
         </p>
         <button
           type="button"
@@ -370,6 +432,40 @@ export default function MeetingPopup() {
         >
           Đóng ngay
         </button>
+      </div>
+    )
+  }
+
+  if (tabCheck === 'mismatch') {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-stone-50 p-6 text-center text-stone-700">
+        <p className="text-base font-semibold text-red-800">Không đúng phòng Google Meet của chủ trì</p>
+        <p className="text-sm text-stone-600">
+          Cuộc họp này đang gắn với phòng{' '}
+          <span className="font-mono font-semibold text-stone-900">{expectedMeetCode}</span>.
+        </p>
+        <p className="text-xs text-stone-500">
+          Hãy mở đúng link <span className="font-mono">meet.google.com/{expectedMeetCode}</span> trên trình duyệt rồi bấm kiểm tra lại.
+        </p>
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setTabCheck('checking')
+              setRecheckTick((n) => n + 1)
+            }}
+            className="rounded-lg bg-blue-900 px-4 py-2 text-sm font-medium text-white"
+          >
+            Kiểm tra lại
+          </button>
+          <button
+            type="button"
+            onClick={finish}
+            className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm"
+          >
+            Đóng
+          </button>
+        </div>
       </div>
     )
   }
