@@ -185,6 +185,8 @@ def delete_session(session_id: str) -> bool:
         db.exec(delete(SessionParticipant).where(SessionParticipant.session_id == session_id))
         db.exec(delete(TranscriptEntry).where(TranscriptEntry.session_id == session_id))
         db.exec(delete(TaskEntry).where(TaskEntry.session_id == session_id))
+        db.exec(delete(TaskEvent).where(TaskEvent.session_id == session_id))
+        db.exec(delete(SessionMetric).where(SessionMetric.session_id == session_id))
         db.delete(session)
         db.commit()
         return True

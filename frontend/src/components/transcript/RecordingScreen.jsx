@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import useRecorder from '../../hooks/useRecorder'
-import { connect, sendAudio, disconnect } from '../../services/socket'
+import { connect, sendAudio, sendFlush, disconnect } from '../../services/socket'
 
 const MOCK_LINES = [
   { id: 1, speaker: 'An', text: 'Tuần này Hoàng làm giao diện đăng nhập nhé, thứ Sáu demo cho cả nhóm.', time: '02:15' },
@@ -41,6 +41,7 @@ export default function RecordingScreen({
   const [manualMuted, setManualMuted] = useState(false)
   const endRef = useRef(null)
   const startRef = useRef(Date.now())
+  const prevMutedRef = useRef(meetMuted === true)
 
   const lines = managedSocket ? externalLines || [] : internalLines
   const wsState = managedSocket ? externalWsState || 'đã kết nối' : internalWsState
@@ -58,6 +59,10 @@ export default function RecordingScreen({
 
   useEffect(() => {
     setMuted(effectiveMuted)
+    if (!prevMutedRef.current && effectiveMuted) {
+      sendFlush()
+    }
+    prevMutedRef.current = effectiveMuted
   }, [effectiveMuted, setMuted])
 
   // Kết nối server và bật thu khi vào màn; dọn dẹp khi rời màn

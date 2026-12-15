@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   closeMeetingPopup,
   getActiveMeeting,
+  setLiveTranscript,
   subscribeActiveMeeting,
   syncMeetState,
   updateActiveMeeting,
@@ -161,6 +162,34 @@ export default function MeetingPopup() {
     }
   }, [meeting, recheckTick])
 
+  const refreshMeetTabs = useCallback(() => {
+    setTabError('')
+    setCountdown(NO_TAB_SECONDS)
+    setRecheckTick((n) => n + 1)
+  }, [])
+
+  // Tự động cập nhật danh sách tab Google Meet khi người dùng mở/đóng/chuyển phòng trên trình duyệt.
+  useEffect(() => {
+    if (!meeting || tabCheck === 'ready' || tabCheck === 'checking') return undefined
+    if (typeof chrome === 'undefined' || !chrome.tabs) return undefined
+
+    const trigger = () => setRecheckTick((n) => n + 1)
+    const onUpdated = (_tabId, changeInfo) => {
+      if (changeInfo.url || changeInfo.title || changeInfo.status === 'complete') {
+        trigger()
+      }
+    }
+
+    chrome.tabs.onCreated?.addListener(trigger)
+    chrome.tabs.onRemoved?.addListener(trigger)
+    chrome.tabs.onUpdated?.addListener(onUpdated)
+    return () => {
+      chrome.tabs.onCreated?.removeListener(trigger)
+      chrome.tabs.onRemoved?.removeListener(trigger)
+      chrome.tabs.onUpdated?.removeListener(onUpdated)
+    }
+  }, [meeting, tabCheck])
+
   // Không có tab Meet: host xoá phòng chờ cho đỡ rác DB, rồi đóng cửa sổ.
   const closeWithoutTab = useCallback(async () => {
     if (cleanedRef.current) return
@@ -298,6 +327,16 @@ export default function MeetingPopup() {
     }
   }, [meeting, tabCheck, finish])
 
+  // Đồng bộ lời thoại trực tiếp sang side panel qua chrome.storage.session.
+  useEffect(() => {
+    if (!meeting?.sessionId || tabCheck !== 'ready') return
+    setLiveTranscript({
+      sessionId: meeting.sessionId,
+      status: roomState?.status || 'waiting',
+      lines,
+    })
+  }, [meeting?.sessionId, tabCheck, roomState?.status, lines])
+
   // Chặn tắt cửa sổ bằng nút X khi đang trong cuộc họp (phải bấm nút của app
   // để đóng phòng đúng cách). Các màn kiểm tra tab không cần chặn.
   useEffect(() => {
@@ -425,13 +464,22 @@ export default function MeetingPopup() {
         <p className="text-xs text-stone-400">
           Vào đúng phòng họp (dạng meet.google.com/xxx-xxxx-xxx) rồi bấm lại biểu tượng tiện ích.
         </p>
-        <button
-          type="button"
-          onClick={closeWithoutTab}
-          className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm"
-        >
-          Đóng ngay
-        </button>
+        <div className="mt-1 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={refreshMeetTabs}
+            className="rounded-lg bg-blue-900 px-4 py-2 text-sm font-medium text-white"
+          >
+            Làm mới
+          </button>
+          <button
+            type="button"
+            onClick={closeWithoutTab}
+            className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm"
+          >
+            Đóng ngay
+          </button>
+        </div>
       </div>
     )
   }
@@ -473,7 +521,16 @@ export default function MeetingPopup() {
   if (tabCheck === 'confirm') {
     return (
       <div className="flex min-h-screen flex-col bg-stone-50 p-6 text-stone-900">
-        <h1 className="text-lg font-bold">Chọn tab đang họp</h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-lg font-bold">Chọn tab đang họp</h1>
+          <button
+            type="button"
+            onClick={refreshMeetTabs}
+            className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:border-blue-900 hover:text-blue-900"
+          >
+            Làm mới
+          </button>
+        </div>
         <p className="mt-1 text-sm text-stone-500">
           Tiện ích sẽ gắn phiên ghi âm với tab Google Meet bạn chọn.
         </p>
@@ -506,28 +563,30 @@ export default function MeetingPopup() {
   const participants = roomState?.participants || []
 
   const leaveBanner = showLeaveBanner ? (
-    <div className="fixed inset-x-3 top-3 z-50 rounded-xl border border-red-300 bg-red-50 p-3 text-stone-900 shadow-lg">
-      <p className="text-sm font-semibold text-red-900">Bạn đã rời cuộc gọi Google Meet</p>
-      <p className="mt-0.5 text-xs text-stone-600">
-        {meeting.isHost
-          ? `Phòng sẽ tự đóng và tạo biên bản sau ${leaveCountdown} giây.`
-          : `Bạn sẽ tự rời phòng sau ${leaveCountdown} giây.`}
-      </p>
-      <div className="mt-2.5 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setLeaveDismissed(true)}
-          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-100"
-        >
-          Tiếp tục ghi
-        </button>
-        <button
-          type="button"
-          onClick={meeting.isHost ? handleStop : handleLeave}
-          className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-800"
-        >
-          {meeting.isHost ? 'Đóng ngay' : 'Rời ngay'}
-        </button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/35 p-5 backdrop-blur-sm">
+      <div className="w-full max-w-sm rounded-2xl border border-red-300 bg-red-50 p-5 text-center text-stone-900 shadow-xl">
+        <p className="text-base font-semibold text-red-900">Bạn đã rời cuộc gọi Google Meet</p>
+        <p className="mt-1.5 text-sm text-stone-600">
+          {meeting.isHost
+            ? `Phòng sẽ tự đóng và tạo biên bản sau ${leaveCountdown} giây.`
+            : `Bạn sẽ tự rời phòng sau ${leaveCountdown} giây.`}
+        </p>
+        <div className="mt-4 flex items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setLeaveDismissed(true)}
+            className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-100"
+          >
+            Tiếp tục ghi
+          </button>
+          <button
+            type="button"
+            onClick={meeting.isHost ? handleStop : handleLeave}
+            className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800"
+          >
+            {meeting.isHost ? 'Đóng ngay' : 'Rời ngay'}
+          </button>
+        </div>
       </div>
     </div>
   ) : null

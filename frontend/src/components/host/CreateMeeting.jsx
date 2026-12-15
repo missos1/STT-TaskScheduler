@@ -4,7 +4,6 @@ import { createRoom } from '../../services/rooms'
 
 export default function CreateMeeting({ hostName = 'Hoàng', hostUserId, onBack, onOpenRoom }) {
   const [title, setTitle] = useState('')
-  const [needApproval, setNeedApproval] = useState(true)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const { status, devices, deviceId, setDeviceId, level, openPermissionTab } = useMic()
@@ -45,16 +44,6 @@ export default function CreateMeeting({ hostName = 'Hoàng', hostUserId, onBack,
         placeholder="Tên cuộc họp"
         className="mt-1 rounded-lg border border-stone-300 bg-white px-4 py-3 placeholder:text-stone-400 focus:placeholder:text-transparent"
       />
-
-      <label className="mt-4 flex items-center gap-3">
-        <input
-          type="checkbox"
-          checked={needApproval}
-          onChange={(e) => setNeedApproval(e.target.checked)}
-          className="h-5 w-5"
-        />
-        <span>Thành viên muốn xoá việc đã lưu thì phải xin tôi</span>
-      </label>
 
       <hr className="my-5 border-stone-200" />
 

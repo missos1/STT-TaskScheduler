@@ -56,7 +56,7 @@ def session_metrics(session_id: str) -> dict:
     return {
         "session_id": session_id,
         "tasks_total": total_tasks,
-        "tasks_confirmed": sum(1 for task in tasks if task.status == "confirmed"),
+        "tasks_confirmed": sum(1 for task in tasks if task.status in ("confirmed", "synced")),
         # Đếm từ nhật ký chứ không từ trạng thái task: backend hiện chỉ có
         # endpoint confirm, chưa có reject, nên trạng thái rejected không bao
         # giờ được ghi. Nhật ký mới là nguồn đúng.

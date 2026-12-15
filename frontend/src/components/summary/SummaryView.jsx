@@ -1,11 +1,64 @@
+function renderSummaryContent(summary) {
+  const raw = (summary || '').trim()
+  if (!raw) {
+    return <p className="text-[15px] leading-relaxed text-muted">Không có nội dung tóm tắt.</p>
+  }
+
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+  const blocks = []
+  let currentBullets = []
+
+  const flushBullets = () => {
+    if (currentBullets.length > 0) {
+      blocks.push({ type: 'bullets', items: currentBullets })
+      currentBullets = []
+    }
+  }
+
+  for (const line of lines) {
+    const bulletMatch = line.match(/^[-*•]\s+(.*)$/)
+    if (bulletMatch) {
+      currentBullets.push(bulletMatch[1])
+    } else {
+      flushBullets()
+      blocks.push({ type: 'paragraph', text: line })
+    }
+  }
+  flushBullets()
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {blocks.map((block, idx) =>
+        block.type === 'bullets' ? (
+          <ul key={idx} className="flex list-disc flex-col gap-1.5 pl-4.5">
+            {block.items.map((item, i) => (
+              <li key={i} className="text-[15px] leading-relaxed">
+                {item}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p key={idx} className="text-[15px] leading-relaxed">
+            {block.text}
+          </p>
+        ),
+      )}
+    </div>
+  )
+}
+
 /**
- * Read-only summary: one paragraph + list of decisions.
+ * Read-only summary: formatted summary (paragraphs/bullets) + list of decisions.
  * Props: summary (string), decisions (string[]), taskCount, onOpenTasks()
  */
 export default function SummaryView({ summary, decisions, taskCount, onOpenTasks }) {
   return (
     <div className="flex flex-col gap-5.5 py-4">
-      <p className="text-[15px] leading-relaxed">{summary || 'Không có nội dung tóm tắt.'}</p>
+      {renderSummaryContent(summary)}
  
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold">Đã chốt</h2>

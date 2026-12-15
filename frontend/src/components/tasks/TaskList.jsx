@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { updateTaskApi } from '../../services/summaryApi'
 import SendTasksBar from './SendTasksBar'
 import TaskItem from './TaskItem'
@@ -12,7 +12,12 @@ import { DEADLINE_ERROR_MESSAGE, isDueDateBeforeMeeting } from './taskFormat'
 function toLocalTask(task) {
   return {
     ...task,
-    review: task.status === 'draft' ? 'pending' : 'approved',
+    review:
+      task.status === 'rejected'
+        ? 'skipped'
+        : task.status === 'draft'
+          ? 'pending'
+          : 'approved',
     original: task,
   }
 }
@@ -32,6 +37,7 @@ export default function TaskList({
   const [tasks, setTasks] = useState(() => initialTasks.map(toLocalTask))
   const [editingId, setEditingId] = useState(null)
   const [validationErrors, setValidationErrors] = useState({})
+  const editStartAtRef = useRef({})
 
   const transcriptById = new Map(transcript.map((entry) => [entry.id, entry]))
  
@@ -68,17 +74,30 @@ function handleApprove(id) {
   persistTask(id, { status: 'confirmed' })
 }
 
+function handleEditStart(id) {
+  editStartAtRef.current[id] = Date.now()
+  setEditingId(id)
+}
+
 function handleSave(id, fields) {
   if (!validateDeadline(id, fields.due_date_iso)) return
+  const startedAt = editStartAtRef.current[id]
+  const editDurationMs = typeof startedAt === 'number' ? Math.max(0, Date.now() - startedAt) : undefined
+  delete editStartAtRef.current[id]
+
   updateTask(id, { ...fields, review: 'approved', status: 'confirmed' })
   setEditingId(null)
-  persistTask(id, { ...fields, status: 'confirmed' })
+  persistTask(id, {
+    ...fields,
+    status: 'confirmed',
+    ...(editDurationMs !== undefined ? { edit_duration_ms: editDurationMs } : {}),
+  })
 }
 
 function handleUndo(id) {
   const task = tasks.find((item) => item.id === id)
   updateTask(id, { review: 'pending', status: 'draft' })
-  if (task?.status === 'confirmed') {
+  if (task?.status === 'confirmed' || task?.status === 'rejected') {
     persistTask(id, { status: 'draft' })
   }
 }
@@ -125,12 +144,16 @@ function handleUndo(id) {
               onApprove={() => handleApprove(task.id)}
               onSkip={() => {
                 setValidationErrors((current) => ({ ...current, [task.id]: null }))
-                updateTask(task.id, { review: 'skipped' })
+                updateTask(task.id, { review: 'skipped', status: 'rejected' })
+                persistTask(task.id, { status: 'rejected' })
               }}
               onUndo={() => handleUndo(task.id)}
-              onEdit={() => setEditingId(task.id)}
+              onEdit={() => handleEditStart(task.id)}
               onSave={(fields) => handleSave(task.id, fields)}
-              onCancel={() => setEditingId(null)}
+              onCancel={() => {
+                delete editStartAtRef.current[task.id]
+                setEditingId(null)
+              }}
             />
           )
         })}

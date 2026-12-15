@@ -228,6 +228,7 @@ class UpdateTaskRequest(BaseModel):
     due_date_iso: Optional[str] = None
     priority: Optional[str] = None
     status: Optional[str] = None
+    edit_duration_ms: Optional[int] = None
 
 
 class ConfirmTasksRequest(BaseModel):
@@ -675,6 +676,7 @@ def patch_task(session_id: str, task_id: str, payload: UpdateTaskRequest):
 
     tid = _task_id_to_int(task_id)
     fields = payload.model_dump(exclude_unset=True)
+    edit_duration_ms = fields.pop("edit_duration_ms", None)
 
     if "task_description" in fields:
         desc = (fields["task_description"] or "").strip()
@@ -687,7 +689,7 @@ def patch_task(session_id: str, task_id: str, payload: UpdateTaskRequest):
             raise HTTPException(400, "Invalid priority")
 
     if "status" in fields:
-        if fields["status"] not in ("draft", TASK_STATUS_CONFIRMED, TASK_STATUS_SYNCED):
+        if fields["status"] not in ("draft", "rejected", TASK_STATUS_CONFIRMED, TASK_STATUS_SYNCED):
             raise HTTPException(400, "Invalid status")
 
     if "assignee" in fields and "assignee_user_id" not in fields:
@@ -700,16 +702,123 @@ def patch_task(session_id: str, task_id: str, payload: UpdateTaskRequest):
     if updated is None:
         raise HTTPException(404, "Task not found")
 
-    # Nhật ký sửa task — correction rate lấy từ đây, không chỉ từ trạng thái cuối.
-    db.log_task_event(
-        session.session_id,
-        "edit",
-        task_id=tid,
-        before=_task_snapshot(previous),
-        after=_task_snapshot(updated),
-    )
+    # Phân biệt sửa nội dung thật ("edit") với chỉ đổi trạng thái duyệt ("confirm" / "reject")
+    # để không làm sai lệch correction_rate.
+    content_fields = ("task_description", "assignee", "due_date_iso", "priority")
+    prev_snap = _task_snapshot(previous)
+    after_snap = _task_snapshot(updated)
+    content_changed = any(prev_snap.get(k) != after_snap.get(k) for k in content_fields)
+
+    if content_changed:
+        if isinstance(edit_duration_ms, int) and edit_duration_ms >= 0:
+            after_snap["edit_duration_ms"] = edit_duration_ms
+        db.log_task_event(
+            session.session_id,
+            "edit",
+            task_id=tid,
+            before=prev_snap,
+            after=after_snap,
+        )
+    elif updated.status == TASK_STATUS_CONFIRMED and prev_snap.get("status") != TASK_STATUS_CONFIRMED:
+        db.log_task_event(
+            session.session_id,
+            "confirm",
+            task_id=tid,
+            before=prev_snap,
+            after=after_snap,
+        )
+    elif updated.status == "rejected" and prev_snap.get("status") != "rejected":
+        db.log_task_event(
+            session.session_id,
+            "reject",
+            task_id=tid,
+            before=prev_snap,
+            after=after_snap,
+        )
+    elif updated.status == "draft" and prev_snap.get("status") in (TASK_STATUS_CONFIRMED, "rejected"):
+        db.log_task_event(
+            session.session_id,
+            "undo",
+            task_id=tid,
+            before=prev_snap,
+            after=after_snap,
+        )
 
     return _serialize_task(updated)
+
+
+@app.get("/api/rooms/{session_id}/metrics")
+def get_room_metrics(session_id: str):
+    """Tổng hợp chỉ số HCI (Confirm/Edit/Reject/Undo, thời gian sửa, correction rate)."""
+    sid = (session_id or "").strip()
+    if db.get_session(sid) is None:
+        raise HTTPException(404, "Room not found")
+
+    tasks = db.get_tasks(sid)
+    events = db.get_task_events(sid)
+    metric = db.get_session_metric(sid)
+
+    action_counts: dict[str, int] = {}
+    edit_durations_ms: list[int] = []
+    edited_task_ids: set[int] = set()
+    rejected_task_ids: set[int] = set()
+
+    for ev in events:
+        action_counts[ev.action] = action_counts.get(ev.action, 0) + 1
+        if ev.action == "edit":
+            if ev.task_id is not None:
+                edited_task_ids.add(ev.task_id)
+            try:
+                after_data = json.loads(ev.after_json or "{}")
+                dur = after_data.get("edit_duration_ms")
+                if isinstance(dur, int) and dur >= 0:
+                    edit_durations_ms.append(dur)
+            except ValueError:
+                pass
+        elif ev.action == "reject" and ev.task_id is not None:
+            rejected_task_ids.add(ev.task_id)
+
+    review_started_at = next((ev.at for ev in events if ev.action == "review_started"), None)
+    last_action_at = next(
+        (ev.at for ev in reversed(events) if ev.action in ("confirm", "edit", "reject")),
+        None,
+    )
+    review_duration_sec = None
+    if review_started_at and last_action_at:
+        try:
+            review_duration_sec = round(
+                max(
+                    0.0,
+                    datetime.fromisoformat(last_action_at).timestamp()
+                    - datetime.fromisoformat(review_started_at).timestamp(),
+                ),
+                2,
+            )
+        except ValueError:
+            pass
+
+    total_tasks = len(tasks)
+    corrected_ids = edited_task_ids | rejected_task_ids
+    correction_rate = round(len(corrected_ids) / total_tasks, 4) if total_tasks else 0.0
+    avg_edit_ms = (
+        round(sum(edit_durations_ms) / len(edit_durations_ms))
+        if edit_durations_ms
+        else None
+    )
+
+    return {
+        "session_id": sid,
+        "total_tasks": total_tasks,
+        "action_counts": action_counts,
+        "edited_task_count": len(edited_task_ids),
+        "rejected_task_count": len(rejected_task_ids),
+        "correction_rate": correction_rate,
+        "avg_edit_duration_ms": avg_edit_ms,
+        "edit_durations_ms": edit_durations_ms,
+        "review_duration_sec": review_duration_sec,
+        "stt_ms": metric.stt_ms if metric else None,
+        "llm_ms": metric.llm_ms if metric else None,
+    }
 
 
 @app.post("/api/rooms/{session_id}/tasks/confirm")
@@ -942,6 +1051,8 @@ async def ws_meet(
                     )
                 except HTTPException as exc:
                     await websocket.send_json({"type": "error", "message": exc.detail})
+            elif msg_type == "flush":
+                peer._segmenter.flush()
             elif msg_type in ("stop", "leave"):
                 break
     except WebSocketDisconnect:
