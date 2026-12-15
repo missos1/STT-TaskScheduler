@@ -46,10 +46,17 @@ class UtteranceSegmenter:
         self._silence_ms = 0.0
         self._speech_ms = 0.0
         self._total_ms = 0.0
+        self._last_ms = 0.0
 
     def feed(self, pcm: bytes, timestamp_ms: float) -> None:
         if not pcm:
             return
+
+        # Nếu có khoảng ngắt dài giữa hai gói (vd người dùng tắt mic rồi bật lại),
+        # cắt dứt điểm câu trước để không bị dính sang câu sau.
+        if self._speaking and self._last_ms > 0 and (timestamp_ms - self._last_ms) >= VAD_SILENCE_MS:
+            self._flush()
+        self._last_ms = timestamp_ms
 
         chunk_ms = len(pcm) / 2 / SAMPLE_RATE * 1000
         loud = rms(pcm) > VAD_THRESHOLD
@@ -91,6 +98,7 @@ class UtteranceSegmenter:
         self._silence_ms = 0.0
         self._speech_ms = 0.0
         self._total_ms = 0.0
+        self._last_ms = 0.0
 
         # Quá ngắn (ho, gõ phím) hoặc phần lớn là im lặng.
         if speech_ms < VAD_MIN_MS:

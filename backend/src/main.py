@@ -687,7 +687,7 @@ def patch_task(session_id: str, task_id: str, payload: UpdateTaskRequest):
             raise HTTPException(400, "Invalid priority")
 
     if "status" in fields:
-        if fields["status"] not in ("draft", TASK_STATUS_CONFIRMED, TASK_STATUS_SYNCED):
+        if fields["status"] not in ("draft", "rejected", TASK_STATUS_CONFIRMED, TASK_STATUS_SYNCED):
             raise HTTPException(400, "Invalid status")
 
     if "assignee" in fields and "assignee_user_id" not in fields:
@@ -700,14 +700,37 @@ def patch_task(session_id: str, task_id: str, payload: UpdateTaskRequest):
     if updated is None:
         raise HTTPException(404, "Task not found")
 
-    # Nhật ký sửa task — correction rate lấy từ đây, không chỉ từ trạng thái cuối.
-    db.log_task_event(
-        session.session_id,
-        "edit",
-        task_id=tid,
-        before=_task_snapshot(previous),
-        after=_task_snapshot(updated),
-    )
+    # Phân biệt sửa nội dung thật ("edit") với chỉ đổi trạng thái duyệt ("confirm" / "reject")
+    # để không làm sai lệch correction_rate.
+    content_fields = ("task_description", "assignee", "due_date_iso", "priority")
+    prev_snap = _task_snapshot(previous)
+    after_snap = _task_snapshot(updated)
+    content_changed = any(prev_snap.get(k) != after_snap.get(k) for k in content_fields)
+
+    if content_changed:
+        db.log_task_event(
+            session.session_id,
+            "edit",
+            task_id=tid,
+            before=prev_snap,
+            after=after_snap,
+        )
+    elif updated.status == TASK_STATUS_CONFIRMED and prev_snap.get("status") != TASK_STATUS_CONFIRMED:
+        db.log_task_event(
+            session.session_id,
+            "confirm",
+            task_id=tid,
+            before=prev_snap,
+            after=after_snap,
+        )
+    elif updated.status == "rejected" and prev_snap.get("status") != "rejected":
+        db.log_task_event(
+            session.session_id,
+            "reject",
+            task_id=tid,
+            before=prev_snap,
+            after=after_snap,
+        )
 
     return _serialize_task(updated)
 
@@ -942,6 +965,8 @@ async def ws_meet(
                     )
                 except HTTPException as exc:
                     await websocket.send_json({"type": "error", "message": exc.detail})
+            elif msg_type == "flush":
+                peer._segmenter.flush()
             elif msg_type in ("stop", "leave"):
                 break
     except WebSocketDisconnect:

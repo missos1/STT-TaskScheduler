@@ -51,6 +51,13 @@ export function sendAudio(pcmBuffer) {
   return true
 }
 
+// Báo server cắt dứt điểm phát ngôn đang dở (khi người dùng tắt mic)
+export function sendFlush() {
+  if (ws?.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'flush' }))
+  }
+}
+
 // Báo server mình rời phòng
 export function sendLeave() {
   if (ws?.readyState === WebSocket.OPEN) {

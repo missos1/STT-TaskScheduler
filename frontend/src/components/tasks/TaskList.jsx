@@ -12,7 +12,12 @@ import { DEADLINE_ERROR_MESSAGE, isDueDateBeforeMeeting } from './taskFormat'
 function toLocalTask(task) {
   return {
     ...task,
-    review: task.status === 'draft' ? 'pending' : 'approved',
+    review:
+      task.status === 'rejected'
+        ? 'skipped'
+        : task.status === 'draft'
+          ? 'pending'
+          : 'approved',
     original: task,
   }
 }
@@ -78,7 +83,7 @@ function handleSave(id, fields) {
 function handleUndo(id) {
   const task = tasks.find((item) => item.id === id)
   updateTask(id, { review: 'pending', status: 'draft' })
-  if (task?.status === 'confirmed') {
+  if (task?.status === 'confirmed' || task?.status === 'rejected') {
     persistTask(id, { status: 'draft' })
   }
 }
@@ -125,7 +130,8 @@ function handleUndo(id) {
               onApprove={() => handleApprove(task.id)}
               onSkip={() => {
                 setValidationErrors((current) => ({ ...current, [task.id]: null }))
-                updateTask(task.id, { review: 'skipped' })
+                updateTask(task.id, { review: 'skipped', status: 'rejected' })
+                persistTask(task.id, { status: 'rejected' })
               }}
               onUndo={() => handleUndo(task.id)}
               onEdit={() => setEditingId(task.id)}

@@ -25,7 +25,7 @@ async function writeStoredMeeting(meeting) {
   if (meeting) {
     await chrome.storage.session.set({ [STORAGE_KEY]: meeting })
   } else {
-    await chrome.storage.session.remove(STORAGE_KEY)
+    await chrome.storage.session.remove([STORAGE_KEY, 'liveTranscript'])
   }
   chrome.runtime.sendMessage({ type: 'ACTIVE_MEETING_CHANGED', meeting }).catch(() => {
     /* không có side panel hoặc view nào đang mở */
