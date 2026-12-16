@@ -1,3 +1,11 @@
-﻿session_id,title,meet_code,total_tasks,confirm_only_tasks,edited_tasks,rejected_tasks,edit_events,undo_events,avg_edit_sec,review_duration_sec,ai_errors_detected,ai_errors_total,ai_error_detection_rate,stt_ms,llm_ms
-64bf69d4-8d33-4df6-a7d4-3c0239bc1d50,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P01),hci-eval-phase-a,5,2,2,1,2,1,31.81,225.4,4,4,1.0,,
-a3339a63-9bd2-405b-875c-1f02e7e7ba9d,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P02),hci-eval-phase-a,5,2,2,1,3,1,69.95,768.86,4,4,1.0,,
+session_id,title,meet_code,total_tasks,confirm_only_tasks,edited_tasks,rejected_tasks,edit_events,undo_events,avg_edit_sec,review_duration_sec,active_review_sec,ai_errors_detected,ai_errors_total,ai_error_detection_rate,stt_ms,llm_ms
+64bf69d4-8d33-4df6-a7d4-3c0239bc1d50,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P01),hci-eval-phase-a,5,2,2,1,2,1,31.81,225.4,201.71,4,4,1.0,,
+a3339a63-9bd2-405b-875c-1f02e7e7ba9d,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P02),hci-eval-phase-a,5,2,2,1,3,1,69.95,768.86,621.83,4,4,1.0,,
+dd83ae62-c46f-43ca-a84b-a3823613500f,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P03),hci-eval-phase-a,5,3,2,0,2,0,23.1,303.02,64.03,1,4,0.25,,
+444978ac-09f8-46de-b4c8-e6f4d100f5a6,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P04),hci-eval-phase-a,5,0,0,0,0,0,,,,0,4,0.0,,
+9a842684-da69-464c-b62a-83c6a9e8dc9a,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P05),hci-eval-phase-a,5,0,0,0,0,0,,,,0,4,0.0,,
+62df21ae-3016-47f2-bac4-91a098144b69,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P06),hci-eval-phase-a,5,2,2,1,2,0,38.49,407.82,387.09,4,4,1.0,,
+ee86060d-2523-4cdb-b972-fbb7ebf99f2d,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P08),hci-eval-phase-a,5,2,2,1,2,0,62.01,368.79,325.74,4,4,1.0,,
+202818f3-64a9-4312-94f9-86c1c0cca035,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P07),hci-eval-phase-a,5,2,2,1,2,0,27.14,301.32,117.31,4,4,1.0,,
+b66c3431-e119-412c-801b-0b275d50503f,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (P09),hci-eval-phase-a,5,0,0,0,0,0,,,,0,4,0.0,,
+c73d4f33-f4b3-4f31-93a9-299bec044edb,[HCI Eval] Họp chuẩn bị Ngày hội Kỹ năng (test),hci-eval-phase-a,5,0,0,0,0,0,,,,0,4,0.0,,

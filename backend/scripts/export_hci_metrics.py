@@ -104,6 +104,10 @@ def summarize_session(session: MeetingSession) -> dict:
             prev_ts = cur_ts
 
     review_started_at = next((ev.at for ev in events if ev.action == "review_started"), None)
+    first_action_at = next(
+        (ev.at for ev in events if ev.action in ("confirm", "edit", "reject")),
+        None,
+    )
     last_action_at = next(
         (ev.at for ev in reversed(events) if ev.action in ("confirm", "edit", "reject")),
         None,
@@ -116,6 +120,20 @@ def summarize_session(session: MeetingSession) -> dict:
                     0.0,
                     datetime.fromisoformat(last_action_at).timestamp()
                     - datetime.fromisoformat(review_started_at).timestamp(),
+                ),
+                2,
+            )
+        except ValueError:
+            pass
+
+    active_review_sec: Optional[float] = None
+    if first_action_at and last_action_at:
+        try:
+            active_review_sec = round(
+                max(
+                    0.0,
+                    datetime.fromisoformat(last_action_at).timestamp()
+                    - datetime.fromisoformat(first_action_at).timestamp(),
                 ),
                 2,
             )
@@ -150,6 +168,7 @@ def summarize_session(session: MeetingSession) -> dict:
         "undo_events": counts["undo"],
         "avg_edit_sec": avg_edit_sec,
         "review_duration_sec": review_duration_sec,
+        "active_review_sec": active_review_sec,
         "ai_errors_detected": err_detected,
         "ai_errors_total": err_total,
         "ai_error_detection_rate": err_rate,
@@ -197,7 +216,7 @@ def main() -> None:
         print(
             f"- {r['title'] or r['session_id'][:8]} | "
             f"ConfirmOnly={r['confirm_only_tasks']} Edited={r['edited_tasks']} Rejected={r['rejected_tasks']} Undo={r['undo_events']} | "
-            f"AvgEdit={r['avg_edit_sec']}s | Review={r['review_duration_sec']}s | "
+            f"AvgEdit={r['avg_edit_sec']}s | Review={r['review_duration_sec']}s | ActiveReview={r['active_review_sec']}s | "
             f"AI_Err_Detected={err_str}"
         )
 
